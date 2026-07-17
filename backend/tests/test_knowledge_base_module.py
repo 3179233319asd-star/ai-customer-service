@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import sys
+import types
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -358,6 +360,42 @@ def test_in_memory_vector_store_deletes_requested_vectors() -> None:
 
     assert "knowledge:delete-doc:chunk-one" not in remaining_vector_ids
     assert "knowledge:delete-doc:chunk-two" in remaining_vector_ids
+
+
+def test_chroma_vector_store_delete_vectors_passes_requested_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.ai.vector_store.chroma import ChromaVectorStore
+
+    deleted_vector_ids: list[list[str]] = []
+
+    class FakeCollection:
+        def delete(self, *, ids: list[str]) -> None:
+            deleted_vector_ids.append(list(ids))
+
+    class FakeHttpClient:
+        def __init__(self, *, host: str, port: int) -> None:
+            self.host = host
+            self.port = port
+
+        def get_or_create_collection(self, *, name: str) -> FakeCollection:
+            return FakeCollection()
+
+    fake_chromadb = types.ModuleType("chromadb")
+    fake_chromadb.HttpClient = FakeHttpClient
+    monkeypatch.setitem(sys.modules, "chromadb", fake_chromadb)
+
+    async def exercise() -> None:
+        store = ChromaVectorStore(
+            host="localhost",
+            port=8000,
+            collection_name="delete-vector-test",
+        )
+        await store.delete_vectors(vector_ids=["vector-1", "vector-2"])
+
+    asyncio.run(exercise())
+
+    assert deleted_vector_ids == [["vector-1", "vector-2"]]
 
 
 def test_duplicate_upload_does_not_embed_again(client: TestClient) -> None:
