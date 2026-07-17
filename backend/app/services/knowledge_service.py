@@ -200,7 +200,12 @@ class KnowledgeService:
         ]
 
         try:
-            await self.vector_store.delete_vectors(vector_ids=vector_ids)
+            try:
+                await self.vector_store.delete_vectors(vector_ids=vector_ids)
+            except VectorStoreError:
+                raise
+            except Exception as exc:
+                raise VectorStoreError("Vector store deletion failed.") from exc
             deleted_at = self._now()
             await self.chunks.soft_delete_many(chunks=chunks, deleted_at=deleted_at)
             deleted_document = await self.documents.soft_delete(

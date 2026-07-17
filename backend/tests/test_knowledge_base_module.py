@@ -359,6 +359,51 @@ def test_delete_document_is_scoped_to_owner(client: TestClient) -> None:
     assert response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"
 
 
+def test_vector_delete_failure_leaves_document_active(client: TestClient) -> None:
+    auth_data = register_user(client, email="delete-vector-failure@example.com")
+
+    from app.api.deps import get_app_settings, get_db_session, get_knowledge_service
+
+    failing_store = FailingDeleteVectorStore(collection_name="delete-failure-test")
+
+    def override_knowledge_service(
+        session: AsyncSession = Depends(get_db_session),
+        settings: Settings = Depends(get_app_settings),
+    ) -> KnowledgeService:
+        return KnowledgeService(
+            session=session,
+            settings=settings,
+            vector_store=failing_store,
+        )
+
+    client.app.dependency_overrides[get_knowledge_service] = override_knowledge_service
+    content = b"Vector deletion failure must not soft-delete this document."
+    upload_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "delete-vector-failure.txt",
+        content,
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    delete_response = delete_document(
+        client,
+        auth_data["access_token"],
+        document_uuid,
+    )
+    duplicate_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "delete-vector-failure-again.txt",
+        content,
+    )
+
+    assert delete_response.status_code == 503
+    assert delete_response.json()["code"] == "SERVICE_UNAVAILABLE"
+    assert duplicate_response.status_code == 409
+    assert duplicate_response.json()["code"] == "KNOWLEDGE_DOCUMENT_DUPLICATE"
+
+
 def test_upload_invalid_pdf_marks_document_failed_and_returns_parse_error(
     client: TestClient,
 ) -> None:
@@ -401,6 +446,44 @@ class FailingVectorStore:
         embeddings: list[list[float]],
     ) -> list[str]:
         raise RuntimeError("vector dependency is unavailable")
+
+
+class FailingDeleteVectorStore:
+    """Test double that indexes normally but fails during vector deletion."""
+
+    def __init__(self, collection_name: str) -> None:
+        from app.ai.vector_store.memory import InMemoryVectorStore
+
+        self.inner = InMemoryVectorStore(collection_name=collection_name)
+
+    async def upsert_chunks(
+        self,
+        *,
+        document: object,
+        chunks: list[object],
+        embeddings: list[list[float]],
+    ) -> list[str]:
+        return await self.inner.upsert_chunks(
+            document=document,
+            chunks=chunks,
+            embeddings=embeddings,
+        )
+
+    async def query_chunks(
+        self,
+        *,
+        query_embedding: list[float],
+        top_k: int,
+        user_id: int | None = None,
+    ) -> list[object]:
+        return await self.inner.query_chunks(
+            query_embedding=query_embedding,
+            top_k=top_k,
+            user_id=user_id,
+        )
+
+    async def delete_vectors(self, *, vector_ids: list[str]) -> None:
+        raise RuntimeError("vector delete dependency is unavailable")
 
 
 class CountingEmbeddingClient:
