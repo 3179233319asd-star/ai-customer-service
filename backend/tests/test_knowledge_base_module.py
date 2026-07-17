@@ -1,0 +1,448 @@
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import Depends
+from fastapi.testclient import TestClient
+from httpx import Response
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from app.api.deps import get_db_session
+from app.core.config import Settings
+from app.main import create_app
+from app.models import Base
+from app.services.knowledge_service import KnowledgeService
+
+TEST_JWT_SECRET = "knowledge-module-test-secret-key-with-32-bytes"
+
+
+@pytest.fixture()
+def client(tmp_path: Path) -> TestClient:
+    engine = create_async_engine(
+        "sqlite+aiosqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    session_factory = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+
+    async def override_get_db_session() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    settings = Settings(
+        app_env="test",
+        jwt_secret_key=TEST_JWT_SECRET,
+        jwt_access_token_expire_minutes=30,
+        database_url_override="sqlite+aiosqlite://",
+        upload_directory=str(tmp_path / "uploads"),
+        max_upload_size_mb=1,
+        allowed_upload_extensions=".txt,.md,.pdf",
+        rag_chunk_size=80,
+        rag_chunk_overlap=10,
+        embedding_provider="deterministic",
+        embedding_model="test-embedding",
+        chroma_collection_name="test-knowledge",
+        vector_store_provider="memory",
+    )
+    app = create_app(settings)
+    app.dependency_overrides[get_db_session] = override_get_db_session
+
+    async def create_schema() -> None:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+
+    async def dispose() -> None:
+        await engine.dispose()
+
+    import asyncio
+
+    asyncio.run(create_schema())
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        asyncio.run(dispose())
+
+
+def auth_headers(access_token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {access_token}"}
+
+
+def register_user(
+    client: TestClient,
+    email: str = "knowledge@example.com",
+    password: str = "StrongPass123!",
+) -> dict[str, Any]:
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": password,
+            "full_name": "Knowledge Tester",
+        },
+    )
+    assert response.status_code == 201
+    return response.json()["data"]
+
+
+def upload_document(
+    client: TestClient,
+    access_token: str,
+    filename: str,
+    content: bytes,
+    content_type: str = "text/plain",
+) -> Response:
+    return client.post(
+        "/api/v1/knowledge/documents",
+        headers=auth_headers(access_token),
+        files={"file": (filename, content, content_type)},
+    )
+
+
+def test_upload_document_requires_authentication(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/knowledge/documents",
+        files={"file": ("faq.txt", b"Shipping FAQ", "text/plain")},
+    )
+
+    assert response.status_code == 401
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "AUTHENTICATION_REQUIRED"
+
+
+def test_upload_txt_document_embeds_chunks_and_marks_document_ready(
+    client: TestClient,
+) -> None:
+    auth_data = register_user(client)
+    content = (
+        "Refund policy\n\n"
+        "Customers can request a refund within 30 days when the order is eligible. "
+        "Agents must cite the refund policy before promising a refund. "
+        "Escalate disputed refund cases to a human support agent."
+    ).encode("utf-8")
+
+    response = upload_document(
+        client,
+        auth_data["access_token"],
+        "refund-policy.txt",
+        content,
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["success"] is True
+    document = body["data"]["document"]
+    assert document["uuid"]
+    assert document["original_filename"] == "refund-policy.txt"
+    assert document["file_type"] == "txt"
+    assert document["file_size_bytes"] == len(content)
+    assert document["status"] == "ready"
+    assert document["chunk_count"] >= 2
+    assert document["parser_version"] == "manual-parser-v1"
+    assert len(document["chunks"]) == document["chunk_count"]
+    assert document["chunks"][0]["chunk_index"] == 0
+    assert "Refund policy" in document["chunks"][0]["content"]
+    assert all(
+        chunk["vector_collection"] == "test-knowledge"
+        and chunk["vector_id"].startswith("knowledge:")
+        for chunk in document["chunks"]
+    )
+
+
+def test_upload_markdown_document_extracts_section_titles(client: TestClient) -> None:
+    auth_data = register_user(client)
+    content = (
+        "# Billing FAQ\n\n"
+        "Invoices are generated on the first day of every month.\n\n"
+        "## Failed Payments\n\n"
+        "Retry payment collection after confirming the customer's payment method."
+    ).encode("utf-8")
+
+    response = upload_document(
+        client,
+        auth_data["access_token"],
+        "billing.md",
+        content,
+        content_type="text/markdown",
+    )
+
+    assert response.status_code == 201
+    chunks = response.json()["data"]["document"]["chunks"]
+    assert chunks[0]["section_title"] == "Billing FAQ"
+    assert any(chunk["section_title"] == "Failed Payments" for chunk in chunks)
+
+
+def test_upload_rejects_disallowed_file_type(client: TestClient) -> None:
+    auth_data = register_user(client)
+
+    response = upload_document(
+        client,
+        auth_data["access_token"],
+        "malware.exe",
+        b"not allowed",
+        content_type="application/octet-stream",
+    )
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "KNOWLEDGE_FILE_TYPE_NOT_ALLOWED"
+
+
+def test_upload_rejects_files_larger_than_configured_limit(client: TestClient) -> None:
+    auth_data = register_user(client)
+    oversized_content = b"x" * (1024 * 1024 + 1)
+
+    response = upload_document(
+        client,
+        auth_data["access_token"],
+        "large.txt",
+        oversized_content,
+    )
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "KNOWLEDGE_FILE_TOO_LARGE"
+
+
+def test_upload_rejects_duplicate_content_for_same_user(client: TestClient) -> None:
+    auth_data = register_user(client)
+    content = b"One source of truth for duplicate upload detection."
+
+    first_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "first.txt",
+        content,
+    )
+    assert first_response.status_code == 201
+
+    duplicate_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "second-name.txt",
+        content,
+    )
+
+    assert duplicate_response.status_code == 409
+    body = duplicate_response.json()
+    assert body["success"] is False
+    assert body["code"] == "KNOWLEDGE_DOCUMENT_DUPLICATE"
+    duplicate_document = body["data"]["document"]
+    assert duplicate_document["uuid"] == first_response.json()["data"]["document"]["uuid"]
+    assert duplicate_document["original_filename"] == "first.txt"
+
+
+def test_duplicate_hash_is_scoped_to_current_user(client: TestClient) -> None:
+    first_user = register_user(client, email="kb-owner@example.com")
+    second_user = register_user(client, email="kb-other@example.com")
+    content = b"The same public FAQ can be uploaded by separate tenants."
+
+    first_response = upload_document(
+        client,
+        first_user["access_token"],
+        "shared.txt",
+        content,
+    )
+    second_response = upload_document(
+        client,
+        second_user["access_token"],
+        "shared.txt",
+        content,
+    )
+
+    assert first_response.status_code == 201
+    assert second_response.status_code == 201
+    assert (
+        first_response.json()["data"]["document"]["uuid"]
+        != second_response.json()["data"]["document"]["uuid"]
+    )
+
+
+def test_upload_invalid_pdf_marks_document_failed_and_returns_parse_error(
+    client: TestClient,
+) -> None:
+    auth_data = register_user(client)
+
+    response = upload_document(
+        client,
+        auth_data["access_token"],
+        "broken.pdf",
+        b"this is not a real pdf",
+        content_type="application/pdf",
+    )
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "KNOWLEDGE_PARSE_FAILED"
+    document = body["data"]["document"]
+    assert document["original_filename"] == "broken.pdf"
+    assert document["status"] == "failed"
+    assert document["chunk_count"] == 0
+    assert document["error_message"]
+
+
+class FailingEmbeddingClient:
+    """Test double that fails before vector writes are attempted."""
+
+    async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        raise RuntimeError("embedding dependency is unavailable")
+
+
+class FailingVectorStore:
+    """Test double that fails while indexing already embedded chunks."""
+
+    async def upsert_chunks(
+        self,
+        *,
+        document: object,
+        chunks: list[object],
+        embeddings: list[list[float]],
+    ) -> list[str]:
+        raise RuntimeError("vector dependency is unavailable")
+
+
+class CountingEmbeddingClient:
+    """Test double that records how many texts were embedded."""
+
+    def __init__(self) -> None:
+        self.text_count = 0
+
+    async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        self.text_count += len(texts)
+        return [[1.0, 0.0, 0.0] for _ in texts]
+
+
+def test_duplicate_upload_does_not_embed_again(client: TestClient) -> None:
+    auth_data = register_user(client, email="duplicate-embedding@example.com")
+    embedding_client = CountingEmbeddingClient()
+
+    from app.ai.vector_store.memory import InMemoryVectorStore
+    from app.api.deps import get_app_settings, get_db_session, get_knowledge_service
+
+    def override_knowledge_service(
+        session: AsyncSession = Depends(get_db_session),
+        settings: Settings = Depends(get_app_settings),
+    ) -> KnowledgeService:
+        return KnowledgeService(
+            session=session,
+            settings=settings,
+            embedding_client=embedding_client,
+            vector_store=InMemoryVectorStore(
+                collection_name=settings.chroma_collection_name,
+            ),
+        )
+
+    client.app.dependency_overrides[get_knowledge_service] = override_knowledge_service
+    content = b"Duplicate uploads should not pay the embedding cost twice."
+
+    first_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "first.txt",
+        content,
+    )
+    embedded_after_first_upload = embedding_client.text_count
+    duplicate_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "second.txt",
+        content,
+    )
+
+    assert first_response.status_code == 201
+    assert duplicate_response.status_code == 409
+    assert embedded_after_first_upload >= 1
+    assert embedding_client.text_count == embedded_after_first_upload
+
+
+def test_embedding_failure_marks_document_failed_and_returns_service_unavailable(
+    client: TestClient,
+) -> None:
+    auth_data = register_user(client, email="embedding-failure@example.com")
+
+    from app.api.deps import get_app_settings, get_db_session, get_knowledge_service
+
+    def override_knowledge_service(
+        session: AsyncSession = Depends(get_db_session),
+        settings: Settings = Depends(get_app_settings),
+    ) -> KnowledgeService:
+        return KnowledgeService(
+            session=session,
+            settings=settings,
+            embedding_client=FailingEmbeddingClient(),
+        )
+
+    client.app.dependency_overrides[get_knowledge_service] = override_knowledge_service
+
+    response = upload_document(
+        client,
+        auth_data["access_token"],
+        "embedding-failure.txt",
+        b"Embedding failures should leave an auditable failed document.",
+    )
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "SERVICE_UNAVAILABLE"
+    document = body["data"]["document"]
+    assert document["status"] == "failed"
+    assert document["chunk_count"] >= 1
+    assert "embedding" in document["error_message"].lower()
+
+
+def test_vector_store_failure_marks_document_failed_and_returns_service_unavailable(
+    client: TestClient,
+) -> None:
+    auth_data = register_user(client, email="vector-failure@example.com")
+
+    from app.ai.embeddings.deterministic import DeterministicEmbeddingClient
+    from app.api.deps import get_app_settings, get_db_session, get_knowledge_service
+
+    def override_knowledge_service(
+        session: AsyncSession = Depends(get_db_session),
+        settings: Settings = Depends(get_app_settings),
+    ) -> KnowledgeService:
+        return KnowledgeService(
+            session=session,
+            settings=settings,
+            embedding_client=DeterministicEmbeddingClient(
+                model_name=settings.embedding_model,
+            ),
+            vector_store=FailingVectorStore(),
+        )
+
+    client.app.dependency_overrides[get_knowledge_service] = override_knowledge_service
+
+    response = upload_document(
+        client,
+        auth_data["access_token"],
+        "vector-failure.txt",
+        b"Vector store failures should retain chunks but not mark ready.",
+    )
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "SERVICE_UNAVAILABLE"
+    document = body["data"]["document"]
+    assert document["status"] == "failed"
+    assert document["chunk_count"] >= 1
+    assert "vector" in document["error_message"].lower()
