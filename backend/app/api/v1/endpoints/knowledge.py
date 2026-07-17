@@ -40,3 +40,31 @@ async def upload_document(
             ),
         ),
     )
+
+
+@router.delete(
+    "/documents/{document_uuid}",
+    response_model=ApiResponse[KnowledgeDocumentPayload],
+)
+async def delete_document(
+    document_uuid: str,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    knowledge_service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> ApiResponse[KnowledgeDocumentPayload]:
+    """Delete an owned knowledge-base document and its vectors."""
+
+    result = await knowledge_service.delete_document(
+        user=current_user,
+        document_uuid=document_uuid,
+    )
+    return ApiResponse.success_response(
+        message="Knowledge document deleted.",
+        trace_id=getattr(request.state, "trace_id", None),
+        data=KnowledgeDocumentPayload(
+            document=KnowledgeDocumentResponse.from_document(
+                result.document,
+                result.chunks,
+            ),
+        ),
+    )

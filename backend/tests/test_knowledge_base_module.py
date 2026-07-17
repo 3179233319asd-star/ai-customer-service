@@ -114,6 +114,17 @@ def upload_document(
     )
 
 
+def delete_document(
+    client: TestClient,
+    access_token: str,
+    document_uuid: str,
+) -> Response:
+    return client.delete(
+        f"/api/v1/knowledge/documents/{document_uuid}",
+        headers=auth_headers(access_token),
+    )
+
+
 def test_upload_document_requires_authentication(client: TestClient) -> None:
     response = client.post(
         "/api/v1/knowledge/documents",
@@ -274,6 +285,78 @@ def test_duplicate_hash_is_scoped_to_current_user(client: TestClient) -> None:
         first_response.json()["data"]["document"]["uuid"]
         != second_response.json()["data"]["document"]["uuid"]
     )
+
+
+def test_delete_document_requires_authentication(client: TestClient) -> None:
+    response = client.delete("/api/v1/knowledge/documents/not-authenticated")
+
+    assert response.status_code == 401
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "AUTHENTICATION_REQUIRED"
+
+
+def test_delete_owned_document_soft_deletes_and_allows_reupload(
+    client: TestClient,
+) -> None:
+    auth_data = register_user(client, email="delete-owner@example.com")
+    content = b"Deleted content can be reuploaded by the same owner."
+    upload_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "delete-me.txt",
+        content,
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    delete_response = delete_document(
+        client,
+        auth_data["access_token"],
+        document_uuid,
+    )
+    reupload_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "delete-me-again.txt",
+        content,
+    )
+    repeat_delete_response = delete_document(
+        client,
+        auth_data["access_token"],
+        document_uuid,
+    )
+
+    assert delete_response.status_code == 200
+    body = delete_response.json()
+    assert body["success"] is True
+    deleted_document = body["data"]["document"]
+    assert deleted_document["uuid"] == document_uuid
+    assert deleted_document["status"] == "ready"
+    assert len(deleted_document["chunks"]) == deleted_document["chunk_count"]
+    assert reupload_response.status_code == 201
+    assert repeat_delete_response.status_code == 404
+    assert repeat_delete_response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"
+
+
+def test_delete_document_is_scoped_to_owner(client: TestClient) -> None:
+    owner = register_user(client, email="delete-scope-owner@example.com")
+    intruder = register_user(client, email="delete-scope-intruder@example.com")
+    upload_response = upload_document(
+        client,
+        owner["access_token"],
+        "private.txt",
+        b"Private tenant knowledge.",
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    response = delete_document(
+        client,
+        intruder["access_token"],
+        document_uuid,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"
 
 
 def test_upload_invalid_pdf_marks_document_failed_and_returns_parse_error(

@@ -19,6 +19,7 @@ from app.ai.vector_store.factory import build_vector_store
 from app.core.config import Settings
 from app.core.exceptions import (
     KnowledgeDocumentDuplicate,
+    KnowledgeDocumentNotFound,
     KnowledgeFileRequired,
     KnowledgeFileTooLarge,
     KnowledgeFileTypeNotAllowed,
@@ -175,6 +176,45 @@ class KnowledgeService:
         except OSError as exc:
             await self.session.rollback()
             raise ServiceUnavailable("Unable to store knowledge document.") from exc
+
+    async def delete_document(
+        self,
+        *,
+        user: User,
+        document_uuid: str,
+    ) -> KnowledgeUploadResult:
+        """Soft-delete an owned document, its chunks, and external vectors."""
+
+        document = await self.documents.get_owned_active_by_uuid(
+            user_id=user.id,
+            document_uuid=document_uuid,
+        )
+        if document is None:
+            raise KnowledgeDocumentNotFound()
+
+        chunks = await self.chunks.list_by_document(document_id=document.id)
+        vector_ids = [
+            chunk.vector_id
+            for chunk in chunks
+            if chunk.vector_id and not chunk.vector_id.startswith("pending:")
+        ]
+
+        try:
+            await self.vector_store.delete_vectors(vector_ids=vector_ids)
+            deleted_at = self._now()
+            await self.chunks.soft_delete_many(chunks=chunks, deleted_at=deleted_at)
+            deleted_document = await self.documents.soft_delete(
+                document,
+                deleted_at=deleted_at,
+            )
+            await self.session.commit()
+            return KnowledgeUploadResult(document=deleted_document, chunks=chunks)
+        except VectorStoreError as exc:
+            await self.session.rollback()
+            raise ServiceUnavailable("Unable to delete knowledge vectors.") from exc
+        except SQLAlchemyError as exc:
+            await self.session.rollback()
+            raise ServiceUnavailable("Unable to delete knowledge document.") from exc
 
     def _normalize_filename(self, filename: str | None) -> str:
         """Return a safe original filename."""

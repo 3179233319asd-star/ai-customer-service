@@ -47,6 +47,23 @@ class KnowledgeDocumentRepository:
         )
         return result.scalars().first()
 
+    async def get_owned_active_by_uuid(
+        self,
+        *,
+        user_id: int,
+        document_uuid: str,
+    ) -> KnowledgeDocument | None:
+        """Return one non-deleted document owned by a user."""
+
+        result = await self.session.execute(
+            select(KnowledgeDocument).where(
+                KnowledgeDocument.uuid == document_uuid,
+                KnowledgeDocument.uploaded_by == user_id,
+                KnowledgeDocument.deleted_at.is_(None),
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def create(
         self,
         *,
@@ -147,6 +164,19 @@ class KnowledgeDocumentRepository:
         document.parser_version = parser_version
         document.error_message = error_message[:1024]
         document.processed_at = processed_at
+        await self.session.flush()
+        await self.session.refresh(document)
+        return document
+
+    async def soft_delete(
+        self,
+        document: KnowledgeDocument,
+        *,
+        deleted_at: datetime,
+    ) -> KnowledgeDocument:
+        """Mark a document deleted without removing audit metadata."""
+
+        document.deleted_at = deleted_at
         await self.session.flush()
         await self.session.refresh(document)
         return document

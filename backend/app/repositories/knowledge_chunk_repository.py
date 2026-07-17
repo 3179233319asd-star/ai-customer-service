@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +60,21 @@ class KnowledgeChunkRepository:
             .order_by(KnowledgeChunk.chunk_index.asc())
         )
         return list(result.scalars().all())
+
+    async def soft_delete_many(
+        self,
+        *,
+        chunks: list[KnowledgeChunk],
+        deleted_at: datetime,
+    ) -> list[KnowledgeChunk]:
+        """Mark chunks deleted without removing source text from audit storage."""
+
+        for chunk in chunks:
+            chunk.deleted_at = deleted_at
+        await self.session.flush()
+        for chunk in chunks:
+            await self.session.refresh(chunk)
+        return chunks
 
     async def update_vector_ids(
         self,
