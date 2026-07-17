@@ -621,6 +621,49 @@ Errors:
 - `409 KNOWLEDGE_DOCUMENT_DUPLICATE`: same active content hash already exists for the current user; the existing document summary is returned in `data.document`.
 - `503 SERVICE_UNAVAILABLE`: embedding generation, vector indexing, storage, or database persistence failed; indexing failures return the failed document summary in `data.document`.
 
+### DELETE `/api/v1/knowledge/documents/{document_uuid}`
+
+Deletes an owned knowledge-base document from active retrieval.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Knowledge document deleted.",
+  "data": {
+    "document": {
+      "uuid": "document-uuid",
+      "original_filename": "refund-policy.txt",
+      "status": "ready",
+      "chunk_count": 3,
+      "chunks": [
+        {
+          "uuid": "chunk-uuid",
+          "chunk_index": 0,
+          "vector_id": "knowledge:document-uuid:chunk-uuid"
+        }
+      ]
+    }
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+Deletion semantics:
+
+- The document and chunks are soft-deleted with `deleted_at`.
+- Vector records are removed from the configured vector store.
+- The uploaded file at `storage_path` is retained for audit.
+- Duplicate detection ignores deleted documents, so the same content can be uploaded again.
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist, is already deleted, or belongs to another user.
+- `503 SERVICE_UNAVAILABLE`: vector cleanup or database persistence failed.
+
 ## Health
 
 ### GET `/api/v1/health`
@@ -651,5 +694,5 @@ Example response:
 
 ## Planned API Groups
 
-- Knowledge: list, status, and delete documents with vector cleanup.
+- Knowledge: list, detail, and status endpoints.
 - Admin: conversation audit, feedback statistics, daily question metrics.

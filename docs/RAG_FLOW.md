@@ -14,6 +14,8 @@ Question -> normalize input -> embed query -> vector-store search -> apply simil
 
 The retriever returns internal `RetrievalItem` records with chunk content, score, rank, token count, and citation metadata. The snapshot records query text, top-k, threshold, candidate count, returned count, embedding model, and vector collection for future message audit fields.
 
+Deleted knowledge documents are excluded at both layers: the delete service removes vector records from the vector store, and the SQL hydration step filters out soft-deleted documents and chunks. If vector deletion fails, the document remains active and the API returns `SERVICE_UNAVAILABLE`.
+
 ## Implemented Answer Orchestration Foundation
 
 Question -> load recent conversation history -> build structured prompt sections with empty-retrieval fallback, overflow markers, contradiction guidance, and token limits -> call LLM client -> return answer text or streaming deltas, citations, and retrieval snapshot.

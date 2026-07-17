@@ -252,7 +252,7 @@ Implementation notes:
 - Upload, duplicate content detection, local storage, parsing, chunking, embedding, and vector indexing are implemented in `backend/app/services/knowledge_service.py`.
 - Parser failures keep a document row with `status=failed`, `chunk_count=0`, and `error_message`.
 - Embedding or vector-store failures keep parsed chunks, mark the document `failed`, and preserve `error_message`.
-- Document deletion and vector cleanup are not implemented yet.
+- Document deletion soft-deletes the document and its chunks, removes corresponding vector records, and retains `storage_path` files for audit.
 
 ### knowledge_chunks
 
@@ -286,6 +286,7 @@ Implementation notes:
 - Repository boundary: `backend/app/repositories/knowledge_chunk_repository.py`.
 - Chunks are created during synchronous upload parsing and store deterministic `content_hash` values.
 - `vector_id` is created as a temporary pending reference, then updated after vector-store upsert to `knowledge:<document_uuid>:<chunk_uuid>`.
+- Chunk deletion is soft deletion through `deleted_at`; retrieval queries ignore soft-deleted chunks.
 
 ### feedback
 
