@@ -28,6 +28,7 @@ backend/storage/chroma/
 # Logs
 *.log
 logs/
+.superpowers/
 
 # OS / editor
 .DS_Store
@@ -37,4 +38,3 @@ Thumbs.db
 
 # Office temporary files
 ~$*.docx
-
