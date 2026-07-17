@@ -60,6 +60,8 @@ def client(tmp_path: Path) -> TestClient:
         embedding_model="test-embedding",
         chroma_collection_name="test-knowledge",
         vector_store_provider="memory",
+        llm_provider="deterministic",
+        llm_model="test-chat-llm",
     )
     app = create_app(settings)
     app.dependency_overrides[get_db_session] = override_get_db_session
@@ -402,6 +404,42 @@ def test_vector_delete_failure_leaves_document_active(client: TestClient) -> Non
     assert delete_response.json()["code"] == "SERVICE_UNAVAILABLE"
     assert duplicate_response.status_code == 409
     assert duplicate_response.json()["code"] == "KNOWLEDGE_DOCUMENT_DUPLICATE"
+
+
+def test_deleted_document_vectors_are_not_returned_to_chat(client: TestClient) -> None:
+    auth_data = register_user(client, email="delete-retrieval@example.com")
+    upload_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "obsolete-refund-policy.txt",
+        (
+            b"Obsolete refund policy. Customers can request a secret refund code "
+            b"called DELETE-ME-REFUND-CODE."
+        ),
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+    delete_response = delete_document(
+        client,
+        auth_data["access_token"],
+        document_uuid,
+    )
+    session_response = client.post(
+        "/api/v1/sessions",
+        headers=auth_headers(auth_data["access_token"]),
+        json={"title": "Deleted knowledge check"},
+    )
+    session_uuid = session_response.json()["data"]["session"]["uuid"]
+
+    chat_response = client.post(
+        f"/api/v1/sessions/{session_uuid}/chat",
+        headers=auth_headers(auth_data["access_token"]),
+        json={"content": "What is DELETE-ME-REFUND-CODE?"},
+    )
+
+    assert delete_response.status_code == 200
+    assert chat_response.status_code == 201
+    assistant = chat_response.json()["data"]["turn"]["assistant_message"]
+    assert assistant["citations"] == []
 
 
 def test_upload_invalid_pdf_marks_document_failed_and_returns_parse_error(
