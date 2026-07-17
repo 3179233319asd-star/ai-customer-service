@@ -58,8 +58,19 @@ class InMemoryVectorStore(VectorStore):
                     vector_id=vector_id,
                     score=self._cosine_similarity(query_embedding, embedding),
                 )
-            )
+        )
         return sorted(hits, key=lambda hit: hit.score, reverse=True)[:top_k]
+
+    async def delete_vectors(self, *, vector_ids: list[str]) -> None:
+        """Delete vector ids from the in-memory collection."""
+
+        if not vector_ids:
+            return
+        collection = self._collections.get(self.collection_name)
+        if collection is None:
+            return
+        for vector_id in vector_ids:
+            collection.pop(vector_id, None)
 
     def _cosine_similarity(
         self,

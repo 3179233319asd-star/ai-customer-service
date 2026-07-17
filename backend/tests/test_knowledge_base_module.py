@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
+from types import SimpleNamespace
 
 import pytest
 from fastapi import Depends
@@ -66,8 +68,6 @@ def client(tmp_path: Path) -> TestClient:
 
     async def dispose() -> None:
         await engine.dispose()
-
-    import asyncio
 
     asyncio.run(create_schema())
     try:
@@ -327,6 +327,37 @@ class CountingEmbeddingClient:
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         self.text_count += len(texts)
         return [[1.0, 0.0, 0.0] for _ in texts]
+
+
+def test_in_memory_vector_store_deletes_requested_vectors() -> None:
+    async def exercise() -> list[str]:
+        from app.ai.vector_store.memory import InMemoryVectorStore
+
+        store = InMemoryVectorStore(collection_name="delete-vector-test")
+        document = SimpleNamespace(uuid="delete-doc", uploaded_by=456)
+        chunks = [
+            SimpleNamespace(uuid="chunk-one", content="Refunds are available."),
+            SimpleNamespace(uuid="chunk-two", content="Shipping takes three days."),
+        ]
+        vector_ids = await store.upsert_chunks(
+            document=document,
+            chunks=chunks,
+            embeddings=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        )
+
+        await store.delete_vectors(vector_ids=[vector_ids[0]])
+
+        hits = await store.query_chunks(
+            query_embedding=[1.0, 0.0, 0.0],
+            top_k=10,
+            user_id=456,
+        )
+        return [hit.vector_id for hit in hits]
+
+    remaining_vector_ids = asyncio.run(exercise())
+
+    assert "knowledge:delete-doc:chunk-one" not in remaining_vector_ids
+    assert "knowledge:delete-doc:chunk-two" in remaining_vector_ids
 
 
 def test_duplicate_upload_does_not_embed_again(client: TestClient) -> None:

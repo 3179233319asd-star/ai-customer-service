@@ -39,3 +39,6 @@ class VectorStore(Protocol):
         user_id: int | None = None,
     ) -> list[VectorSearchHit]:
         """Return vector candidates ordered by descending similarity."""
+
+    async def delete_vectors(self, *, vector_ids: list[str]) -> None:
+        """Delete vectors by id. Missing ids are treated as already deleted."""

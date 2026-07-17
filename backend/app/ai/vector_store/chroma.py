@@ -60,6 +60,18 @@ class ChromaVectorStore(VectorStore):
         except Exception as exc:
             raise VectorStoreError("Chroma vector query failed.") from exc
 
+    async def delete_vectors(self, *, vector_ids: list[str]) -> None:
+        """Delete vector ids from Chroma."""
+
+        if not vector_ids:
+            return
+        try:
+            await asyncio.to_thread(self._delete_sync, vector_ids)
+        except VectorStoreError:
+            raise
+        except Exception as exc:
+            raise VectorStoreError("Chroma vector delete failed.") from exc
+
     def _upsert_sync(
         self,
         document: KnowledgeDocument,
@@ -115,6 +127,18 @@ class ChromaVectorStore(VectorStore):
             )
             for vector_id, distance in zip(ids, distances, strict=False)
         ]
+
+    def _delete_sync(self, vector_ids: list[str]) -> None:
+        """Run the blocking Chroma delete call."""
+
+        try:
+            import chromadb
+        except ImportError as exc:
+            raise VectorStoreError("chromadb package is not installed.") from exc
+
+        client = chromadb.HttpClient(host=self.host, port=self.port)
+        collection = client.get_or_create_collection(name=self.collection_name)
+        collection.delete(ids=vector_ids)
 
     def _metadata(
         self,
