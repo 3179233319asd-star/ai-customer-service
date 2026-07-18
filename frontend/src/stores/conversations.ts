@@ -206,10 +206,17 @@ export const useConversationStore = defineStore('conversations', () => {
       streamStatus.value = 'completed'
       return
     }
+    if (event.event === 'error') {
+      assistant.streamStatus = 'interrupted'
+      assistant.streamError = event.data.message
+      streamStatus.value = 'interrupted'
+      streamError.value = event.data.message
+      return
+    }
     assistant.streamStatus = 'interrupted'
-    assistant.streamError = event.data.message
+    assistant.streamError = 'Unknown stream event received.'
     streamStatus.value = 'interrupted'
-    streamError.value = event.data.message
+    streamError.value = 'Unknown stream event received.'
   }
 
   function validateQuestion(content: string): string {
