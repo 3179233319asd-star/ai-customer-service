@@ -112,6 +112,9 @@ function formatScore(score: number): string {
 }
 
 .message.user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   margin-left: auto;
 }
 
@@ -122,12 +125,6 @@ function formatScore(score: number): string {
   margin-bottom: var(--space-2);
   color: var(--color-text-muted);
   font-size: 0.82rem;
-}
-
-.message.user .message-head,
-.message.user .citations,
-.message.user .retry-button {
-  justify-content: flex-end;
 }
 
 .role-mark {
