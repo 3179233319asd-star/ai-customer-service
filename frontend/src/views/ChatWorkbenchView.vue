@@ -158,7 +158,6 @@ onBeforeUnmount(() => {
         <div class="header-copy">
           <span class="eyebrow">AI 客服工作台</span>
           <h1>{{ conversations.selectedSession?.title || '智能客服' }}</h1>
-          <p>{{ conversations.selectedSession ? `${conversations.selectedSession.message_count} 条消息 · 引用知识库回答` : '已准备好开始新会话' }}</p>
         </div>
         <div class="header-actions">
           <button
