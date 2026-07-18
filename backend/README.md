@@ -74,9 +74,9 @@ The backend reads configuration from environment variables or `.env`.
 - `app/ai/vector_store/`: vector store interfaces plus Chroma and in-memory adapters.
 - `app/ai/retrieval/retriever.py`: user-scoped retriever, citation model, top-k filtering, similarity thresholding, and retrieval snapshot.
 - `app/ai/prompts/prompt_builder.py`: structured prompt assembly with separated system, business, context, history, and user input sections.
-- `app/ai/llm/`: non-streaming LLM client interfaces plus OpenAI-compatible and deterministic clients.
+- `app/ai/llm/`: non-streaming and streaming LLM client interfaces plus OpenAI-compatible and deterministic clients.
 - `app/services/rag_answer_service.py`: retrieval-to-prompt-to-LLM orchestration.
-- `app/services/chat_service.py`: non-streaming chat-turn persistence and transaction orchestration.
+- `app/services/chat_service.py`: non-streaming and streaming chat-turn persistence and transaction orchestration.
 
 ## Health Check
 
@@ -128,8 +128,9 @@ Implemented endpoints:
 - `GET /api/v1/sessions/{session_uuid}`: return one owned session and its messages.
 - `POST /api/v1/sessions/{session_uuid}/messages`: append a user-authored message to an owned session and update `last_message_at`.
 - `POST /api/v1/sessions/{session_uuid}/chat`: create one non-streaming RAG chat turn, persisting both the user question and assistant answer atomically.
+- `POST /api/v1/sessions/{session_uuid}/chat/stream`: create one SSE streaming RAG chat turn and persist the final assistant answer after streaming completes.
 
-The module maps `sessions` and `messages` ORM models. Direct message appends remain a reusable persistence boundary. The chat endpoint uses `ChatService` to run RAG answer generation and assistant message persistence. SSE streaming remains a planned chat/RAG capability.
+The module maps `sessions` and `messages` ORM models. Direct message appends remain a reusable persistence boundary. Chat endpoints use `ChatService` to run RAG answer generation, stream SSE events, and persist assistant messages with citations and retrieval metadata.
 
 ## Knowledge Base Module
 
@@ -165,4 +166,4 @@ The internal `KnowledgeRetriever` retrieves citation-ready chunks for a user que
 
 `PromptBuilder` keeps system prompt, business prompt, retrieved context, conversation history, and user input separate. `RagAnswerService` loads an owned session or caller-supplied history, calls the retriever, builds a structured prompt, invokes an LLM client, and returns an answer plus citations and retrieval snapshot.
 
-`ChatService` exposes the implemented non-streaming chat path through `POST /api/v1/sessions/{session_uuid}/chat`. It writes the user question, assistant answer, citations, token usage, finish reason, and retrieval snapshot in one transaction. SSE streaming remains in the upcoming chat/RAG module.
+`ChatService` exposes the implemented non-streaming chat path through `POST /api/v1/sessions/{session_uuid}/chat` and the streaming path through `POST /api/v1/sessions/{session_uuid}/chat/stream`. Both paths write the user question, assistant answer, citations, token usage, finish reason, and retrieval snapshot in one transaction; the streaming path emits SSE `metadata`, `delta`, optional `heartbeat`, `done`, and `error` events.
