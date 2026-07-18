@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { FileText, RotateCcw } from 'lucide-vue-next'
+import { ref } from 'vue'
+import { FileText, RotateCcw, ChevronDown, ChevronUp } from 'lucide-vue-next'
 import FeedbackControl from '@/components/chat/FeedbackControl.vue'
 import type { Citation, CreateFeedbackInput } from '@/types/chat'
 import type { UiMessage } from '@/stores/conversations'
@@ -10,10 +11,19 @@ defineProps<{
 }>()
 
 defineEmits<{
-  citation: [citation: Citation]
   retry: [question: string]
   feedback: [messageUuid: string, input: CreateFeedbackInput]
 }>()
+
+const expandedCitation = ref<string | null>(null)
+
+function toggleCitation(citationId: string): void {
+  expandedCitation.value = expandedCitation.value === citationId ? null : citationId
+}
+
+function formatScore(score: number): string {
+  return (score * 100).toFixed(0) + '%'
+}
 </script>
 
 <template>
@@ -44,21 +54,35 @@ defineEmits<{
       v-if="message.citations?.length"
       class="citations"
     >
-      <button
+      <div
         v-for="citation in message.citations"
         :key="citation.citation_id"
-        type="button"
-        class="citation-button"
-        :aria-label="`来源 ${citation.citation_id}`"
-        :title="`来源 ${citation.citation_id}`"
-        @click="$emit('citation', citation)"
+        class="citation-item"
       >
-        <FileText
-          :size="15"
-          aria-hidden="true"
-        />
-        {{ citation.citation_id }}
-      </button>
+        <button
+          type="button"
+          class="citation-chip"
+          :class="{ active: expandedCitation === citation.citation_id }"
+          @click="toggleCitation(citation.citation_id)"
+        >
+          <FileText :size="14" aria-hidden="true" />
+          {{ citation.citation_id }}
+          <span class="citation-source">· {{ citation.original_filename }}</span>
+          <component
+            :is="expandedCitation === citation.citation_id ? ChevronUp : ChevronDown"
+            :size="12"
+            class="chevron"
+          />
+        </button>
+        <div
+          v-if="expandedCitation === citation.citation_id"
+          class="citation-detail"
+        >
+          <p class="detail-score">相关度 {{ formatScore(citation.score) }}</p>
+          <p v-if="citation.section_title" class="detail-section">章节：{{ citation.section_title }}</p>
+          <p v-if="citation.page_number" class="detail-page">第 {{ citation.page_number }} 页</p>
+        </div>
+      </div>
     </div>
     <button
       v-if="(message.streamStatus === 'interrupted' || message.streamStatus === 'stopped') && message.originalQuestion"
@@ -156,33 +180,83 @@ defineEmits<{
 
 .message-error {
   color: var(--color-danger);
+  margin: var(--space-1) 0 0;
 }
 
-.citations,
-.retry-button {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+/* Citations — inline expandable */
+.citations {
+  display: grid;
+  gap: var(--space-1);
   margin-top: var(--space-3);
 }
 
-.citation-button,
-.retry-button {
+.citation-chip {
+  display: inline-flex;
   align-items: center;
+  gap: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-canvas);
+  color: var(--color-action);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.citation-chip:hover,
+.citation-chip.active {
+  background: color-mix(in srgb, var(--color-action) 10%, var(--color-canvas));
+}
+
+.citation-source {
+  color: var(--color-text-muted);
+  font-weight: 400;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.citation-detail {
+  padding: var(--space-2) var(--space-3);
+  margin-top: 4px;
+  border-left: 2px solid var(--color-action);
+  background: color-mix(in srgb, var(--color-action) 4%, transparent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
+.citation-detail p {
+  margin: 0;
+}
+
+.citation-detail p + p {
+  margin-top: 2px;
+}
+
+.detail-score {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.retry-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
   min-height: 32px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text);
-}
-
-.citation-button {
-  display: inline-flex;
-  gap: var(--space-1);
-}
-
-.retry-button {
-  display: inline-flex;
-  gap: var(--space-1);
+  font-size: 0.82rem;
+  cursor: pointer;
 }
 </style>

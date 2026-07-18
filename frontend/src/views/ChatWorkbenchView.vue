@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { LogOut, Menu, PanelRightClose, Shield, X, AlertCircle, MessageSquare, Send } from 'lucide-vue-next'
+import { LogOut, Menu, Shield, X, AlertCircle, MessageSquare, Send } from 'lucide-vue-next'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 import MessageItem from '@/components/chat/MessageItem.vue'
 import SessionSidebar from '@/components/chat/SessionSidebar.vue'
@@ -9,15 +9,13 @@ import EmptyState from '@/components/shared/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConversationStore } from '@/stores/conversations'
 import { useToastStore } from '@/stores/toast'
-import type { Citation, CreateFeedbackInput } from '@/types/chat'
+import type { CreateFeedbackInput } from '@/types/chat'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const conversations = useConversationStore()
 const toastStore = useToastStore()
-const selectedCitation = ref<Citation | null>(null)
 const sidebarOpen = ref(false)
-const citationOpen = ref(false)
 const messageList = ref<HTMLElement | null>(null)
 
 const isStreaming = computed(() => ['connecting', 'streaming'].includes(conversations.streamStatus))
@@ -81,11 +79,6 @@ async function send(content: string): Promise<void> {
   }
 }
 
-function showCitation(citation: Citation): void {
-  selectedCitation.value = citation
-  citationOpen.value = true
-}
-
 async function submitFeedback(messageUuid: string, input: CreateFeedbackInput): Promise<void> {
   await conversations.submitFeedback(messageUuid, input)
   toastStore.success('感谢你的反馈！')
@@ -111,7 +104,7 @@ onBeforeUnmount(() => {
 <template>
   <main
     class="workbench"
-    @keydown.esc="sidebarOpen = false; citationOpen = false"
+    @keydown.esc="sidebarOpen = false"
   >
     <button
       class="mobile-tool left"
@@ -255,7 +248,6 @@ onBeforeUnmount(() => {
           :key="message.clientId"
           :message="message"
           :feedback-submitted="Boolean(conversations.feedbackByMessageUuid[message.uuid])"
-          @citation="showCitation"
           @retry="conversations.retryLastQuestion"
           @feedback="submitFeedback"
         />
@@ -275,80 +267,13 @@ onBeforeUnmount(() => {
         @stop="conversations.stopStream"
       />
     </section>
-
-    <button
-      class="mobile-tool right"
-      type="button"
-      aria-label="打开引用面板"
-      title="打开引用面板"
-      @click="citationOpen = true"
-    >
-      <PanelRightClose
-        :size="18"
-        aria-hidden="true"
-      />
-    </button>
-    <div
-      v-if="citationOpen"
-      class="backdrop"
-      @click="citationOpen = false"
-    />
-    <aside
-      class="citation-panel"
-      :class="{ open: citationOpen }"
-      data-testid="citation-panel"
-      aria-labelledby="citation-title"
-    >
-      <button
-        class="drawer-close"
-        type="button"
-        aria-label="关闭引用面板"
-        title="关闭引用面板"
-        @click="citationOpen = false"
-      >
-        <X
-          :size="18"
-          aria-hidden="true"
-        />
-      </button>
-      <h2 id="citation-title">
-        {{ selectedCitation?.original_filename || '引用详情' }}
-      </h2>
-      <p class="citation-subtitle">
-        助手回答中的来源会显示在这里，便于核对证据链。
-      </p>
-      <div
-        v-if="selectedCitation"
-        class="citation-body"
-      >
-        <p><strong>{{ selectedCitation.citation_id }}</strong> 得分 {{ selectedCitation.score }}</p>
-        <p v-if="selectedCitation.section_title">
-          {{ selectedCitation.section_title }}
-        </p>
-        <p v-if="selectedCitation.page_number">
-          第 {{ selectedCitation.page_number }} 页
-        </p>
-        <dl>
-          <dt>文档</dt>
-          <dd>{{ selectedCitation.document_uuid }}</dd>
-          <dt>片段</dt>
-          <dd>{{ selectedCitation.chunk_uuid }}</dd>
-        </dl>
-      </div>
-      <p
-        v-else
-        class="empty-citation"
-      >
-        请从助手回答中选择一个来源。
-      </p>
-    </aside>
   </main>
 </template>
 
 <style scoped>
 .workbench {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 360px;
+  grid-template-columns: 280px minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
   background:
@@ -357,7 +282,6 @@ onBeforeUnmount(() => {
 }
 
 .sidebar-shell,
-.citation-panel,
 .chat-region {
   min-height: 0;
 }
@@ -410,8 +334,7 @@ p {
 }
 
 .chat-header p,
-.live-status,
-.empty-citation {
+.live-status {
   color: var(--color-text-muted);
 }
 
@@ -455,38 +378,6 @@ p {
   color: var(--color-text);
 }
 
-.citation-panel {
-  display: grid;
-  align-content: start;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-left: 1px solid var(--color-border);
-  background: var(--color-surface);
-  overflow: auto;
-}
-
-.citation-panel h2 {
-  font-size: 1rem;
-  overflow-wrap: anywhere;
-}
-
-.citation-subtitle {
-  color: var(--color-text-muted);
-  font-size: 0.84rem;
-  line-height: 1.55;
-}
-
-.citation-body,
-dl {
-  display: grid;
-  gap: var(--space-2);
-}
-
-dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .mobile-tool,
 .drawer-close,
 .backdrop {
@@ -498,8 +389,7 @@ dd {
     grid-template-columns: 1fr;
   }
 
-  .sidebar-shell,
-  .citation-panel {
+  .sidebar-shell {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 20;
@@ -508,14 +398,7 @@ dd {
     transition: transform 160ms ease;
   }
 
-  .citation-panel {
-    inset: 0 0 0 auto;
-    width: min(88vw, 360px);
-    transform: translateX(100%);
-  }
-
-  .sidebar-shell.open,
-  .citation-panel.open {
+  .sidebar-shell.open {
     transform: translateX(0);
   }
 
@@ -537,11 +420,6 @@ dd {
   .mobile-tool.left {
     top: var(--space-3);
     left: var(--space-3);
-  }
-
-  .mobile-tool.right {
-    right: var(--space-3);
-    bottom: 116px;
   }
 
   .drawer-close {
