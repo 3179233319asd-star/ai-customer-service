@@ -1,0 +1,20 @@
+:root {
+  --color-canvas: #f5f7f8;
+  --color-surface: #ffffff;
+  --color-text: #1e2930;
+  --color-text-muted: #607078;
+  --color-border: #d7e0e2;
+  --color-action: #087e8b;
+  --color-action-hover: #066976;
+  --color-danger: #bd3636;
+  --color-success: #22824a;
+  --color-focus-ring: #2b9daa;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+}
