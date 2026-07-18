@@ -32,7 +32,6 @@ function formatScore(score: number): string {
     :class="message.role"
   >
     <div class="message-head">
-      <span class="role-mark">{{ message.role === 'user' ? '你' : 'A' }}</span>
       <strong>{{ message.role === 'user' ? '你' : '助手' }}</strong>
       <span v-if="message.streamStatus === 'connecting'" class="stream-pill">正在连接</span>
       <span v-else-if="message.streamStatus === 'streaming'" class="stream-pill active">正在回答</span>
@@ -124,20 +123,15 @@ function formatScore(score: number): string {
   gap: var(--space-2);
   margin-bottom: var(--space-2);
   color: var(--color-text-muted);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
+}
+
+.message-head strong {
+  color: var(--color-text);
 }
 
 .role-mark {
-  display: inline-grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  background: var(--color-surface);
-  color: var(--color-action);
-  font-size: 0.76rem;
-  font-weight: 800;
+  display: none;
 }
 
 .stream-pill {
