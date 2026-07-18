@@ -38,13 +38,13 @@ function formatScore(score: number): string {
       <p class="message-text">
         {{ message.content || (message.role === 'assistant' ? '...' : '') }}
       </p>
+      <p
+        v-if="message.streamError"
+        class="message-error"
+      >
+        {{ message.streamError }}
+      </p>
     </div>
-    <p
-      v-if="message.streamError"
-      class="message-error"
-    >
-      {{ message.streamError }}
-    </p>
     <div
       v-if="message.citations?.length"
       class="citations"
@@ -160,7 +160,8 @@ function formatScore(score: number): string {
 
 .message-error {
   color: var(--color-danger);
-  margin: var(--space-1) 0 0;
+  margin-top: var(--space-2);
+  font-size: 0.82rem;
 }
 
 /* Citations — inline expandable */
