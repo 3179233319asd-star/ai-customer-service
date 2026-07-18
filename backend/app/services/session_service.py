@@ -148,3 +148,25 @@ class SessionService:
         except SQLAlchemyError as exc:
             await self.session.rollback()
             raise ServiceUnavailable("Unable to append message.") from exc
+
+    async def delete_session(
+        self,
+        *,
+        user: User,
+        session_uuid: str,
+    ) -> None:
+        """Soft-delete an owned conversation session."""
+
+        try:
+            deleted = await self.sessions.soft_delete_by_uuid(
+                session_uuid=session_uuid,
+                user_id=user.id,
+            )
+            if not deleted:
+                raise SessionNotFound()
+            await self.session.commit()
+        except SessionNotFound:
+            raise
+        except SQLAlchemyError as exc:
+            await self.session.rollback()
+            raise ServiceUnavailable("Unable to delete session.") from exc

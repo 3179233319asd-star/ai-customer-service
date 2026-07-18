@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -162,3 +162,25 @@ class SessionRepository:
             )
         )
         return result.one_or_none()
+
+    async def soft_delete_by_uuid(
+        self,
+        *,
+        session_uuid: str,
+        user_id: int,
+    ) -> bool:
+        """Mark a session as deleted. Returns True if a row was affected."""
+
+        result = await self.session.execute(
+            select(ConversationSession).where(
+                ConversationSession.uuid == session_uuid,
+                ConversationSession.user_id == user_id,
+                ConversationSession.deleted_at.is_(None),
+            )
+        )
+        conversation = result.scalar_one_or_none()
+        if conversation is None:
+            return False
+        conversation.deleted_at = datetime.now(timezone.utc)
+        await self.session.flush()
+        return True

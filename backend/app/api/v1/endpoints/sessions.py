@@ -288,3 +288,26 @@ async def create_chat_turn(
             ),
         ),
     )
+
+
+@router.post(
+    "/{session_uuid}/archive",
+    response_model=ApiResponse[dict],
+    status_code=status.HTTP_200_OK,
+)
+async def archive_session(
+    session_uuid: str,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session_service: Annotated[SessionService, Depends(get_session_service)],
+) -> ApiResponse[dict]:
+    """Soft-delete (archive) an owned conversation session."""
+
+    await session_service.delete_session(
+        user=current_user,
+        session_uuid=session_uuid,
+    )
+    return ApiResponse.success_response(
+        message="Session deleted.",
+        trace_id=getattr(request.state, "trace_id", None),
+    )
