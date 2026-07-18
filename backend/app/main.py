@@ -26,6 +26,11 @@ from app.db.session import dispose_engine
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup and shutdown lifecycle."""
 
+    from app.db.session import engine
+    from app.models.base import Base
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
     yield
     await dispose_engine()
 
