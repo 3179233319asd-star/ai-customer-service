@@ -58,7 +58,7 @@ defineEmits<{
       </button>
     </div>
     <button
-      v-if="message.streamStatus === 'interrupted' && message.originalQuestion"
+      v-if="(message.streamStatus === 'interrupted' || message.streamStatus === 'stopped') && message.originalQuestion"
       type="button"
       class="retry-button"
       @click="$emit('retry', message.originalQuestion)"

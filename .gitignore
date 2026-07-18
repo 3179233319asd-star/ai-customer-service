@@ -19,6 +19,7 @@ node_modules/
 dist/
 coverage/
 .vite/
+frontend/test-results/
 
 # Runtime storage
 backend/storage/uploads/*
