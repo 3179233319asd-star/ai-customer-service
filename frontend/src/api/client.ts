@@ -27,6 +27,14 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   unauthorizedHandler = handler
 }
 
+export function getAccessToken(): string | null {
+  return accessTokenProvider?.() ?? null
+}
+
+export function notifyUnauthorized(): void {
+  unauthorizedHandler?.()
+}
+
 function buildUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
@@ -90,7 +98,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
   const envelope = await readEnvelope(response)
   if (response.status === 401) {
-    unauthorizedHandler?.()
+    notifyUnauthorized()
   }
 
   if (!response.ok || !envelope.success) {
