@@ -124,6 +124,10 @@ function formatScore(score: number): string {
   font-size: 0.82rem;
 }
 
+.message.user .message-head {
+  flex-direction: row-reverse;
+}
+
 .role-mark {
   display: inline-grid;
   width: 28px;
@@ -172,6 +176,7 @@ function formatScore(score: number): string {
 .message.user .message-bubble {
   border-color: color-mix(in srgb, var(--color-action) 22%, var(--color-border));
   background: #e9f6f2;
+  text-align: right;
 }
 
 .message.assistant .message-bubble {
