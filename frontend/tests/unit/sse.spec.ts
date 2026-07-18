@@ -147,4 +147,30 @@ describe('streamChat', () => {
       streamChat('s1', 'How?', { signal: new AbortController().signal, onEvent: vi.fn() }),
     ).rejects.toBeInstanceOf(SseProtocolError)
   })
+
+  it('surfaces in-stream error events as ApiError without masking them as EOF', async () => {
+    const onEvent = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response('event: error\ndata: {"code":"ServiceUnavailable","message":"Chat stream failed."}\n\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+      ),
+    )
+
+    const error = await streamChat('s1', 'How?', {
+      signal: new AbortController().signal,
+      onEvent,
+    }).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({
+      status: 200,
+      code: 'ServiceUnavailable',
+      message: 'Chat stream failed.',
+    })
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ event: 'error' }))
+  })
 })

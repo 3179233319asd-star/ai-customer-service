@@ -211,6 +211,9 @@ export async function streamChat(
       receivedDone = true
     }
     await options.onEvent(event)
+    if (event.event === 'error') {
+      throw new ApiError(event.data.message, response.status, event.data.code)
+    }
   }
 
   if (!receivedDone) {
