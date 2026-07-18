@@ -33,10 +33,6 @@ function formatScore(score: number): string {
   >
     <div class="message-head">
       <strong>{{ message.role === 'user' ? '你' : '助手' }}</strong>
-      <span v-if="message.streamStatus === 'connecting'" class="stream-pill">正在连接</span>
-      <span v-else-if="message.streamStatus === 'streaming'" class="stream-pill active">正在回答</span>
-      <span v-else-if="message.streamStatus === 'stopped'" class="stream-pill">已停止</span>
-      <span v-else-if="message.streamStatus === 'interrupted'" class="stream-pill danger">已中断</span>
     </div>
     <div class="message-bubble">
       <p class="message-text">
@@ -130,26 +126,12 @@ function formatScore(score: number): string {
   color: var(--color-text);
 }
 
-.role-mark {
+.stream-pill {
   display: none;
 }
 
-.stream-pill {
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--color-canvas);
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-}
-
-.stream-pill.active {
-  background: color-mix(in srgb, var(--color-action) 12%, transparent);
-  color: var(--color-action);
-}
-
-.stream-pill.danger {
-  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
-  color: var(--color-danger);
+.role-mark {
+  display: none;
 }
 
 .message-bubble {
