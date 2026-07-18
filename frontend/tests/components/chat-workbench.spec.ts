@@ -6,10 +6,11 @@ import { useAuthStore } from '@/stores/auth'
 import { useConversationStore } from '@/stores/conversations'
 import type { Citation } from '@/types/chat'
 
+const routerPush = vi.fn()
 const routerReplace = vi.fn()
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
 }))
 
 const citation: Citation = {
@@ -27,6 +28,7 @@ const citation: Citation = {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  routerPush.mockReset()
   routerReplace.mockReset()
 })
 
@@ -99,29 +101,29 @@ describe('ChatWorkbenchView', () => {
     await vi.dynamicImportSettled()
 
     expect(store.loadSessions).toHaveBeenCalled()
-    expect(wrapper.get('[aria-label="New conversation"]').attributes('disabled')).toBeUndefined()
-    expect(wrapper.get('textarea[aria-label="Message"]').attributes('maxlength')).toBe('500')
+    expect(wrapper.get('[aria-label="新建会话"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('textarea[aria-label="消息"]').attributes('maxlength')).toBe('500')
     expect(wrapper.text()).toContain('<img src=x onerror=alert(1)>')
     expect(wrapper.find('img').exists()).toBe(false)
 
-    await wrapper.get('textarea[aria-label="Message"]').setValue('How do I request a refund?')
-    await wrapper.get('[aria-label="Send message"]').trigger('click')
+    await wrapper.get('textarea[aria-label="消息"]').setValue('How do I request a refund?')
+    await wrapper.get('[aria-label="发送消息"]').trigger('click')
     expect(store.sendQuestion).toHaveBeenCalledWith('How do I request a refund?')
 
     store.streamStatus = 'streaming'
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('[aria-live="polite"]').text()).toContain('Assistant is responding')
-    await wrapper.get('[aria-label="Stop response"]').trigger('click')
+    expect(wrapper.get('[aria-live="polite"]').text()).toContain('助手正在回答')
+    await wrapper.get('[aria-label="停止回答"]').trigger('click')
     expect(store.stopStream).toHaveBeenCalled()
 
-    await wrapper.get('[aria-label="Source C1"]').trigger('click')
+    await wrapper.get('[aria-label="来源 C1"]').trigger('click')
     expect(wrapper.get('[data-testid="citation-panel"]').attributes('aria-labelledby')).toBe('citation-title')
     expect(wrapper.text()).toContain('refund-policy.txt')
 
     await wrapper.get('form.feedback button[type="submit"]').trigger('submit')
     expect(store.submitFeedback).toHaveBeenCalledWith('assistant-1', expect.objectContaining({ rating: 5 }))
 
-    await wrapper.get('[aria-label="Sign out"]').trigger('click')
+    await wrapper.get('[aria-label="退出登录"]').trigger('click')
     expect(auth.logout).toHaveBeenCalled()
     expect(routerReplace).toHaveBeenCalledWith('/login')
 

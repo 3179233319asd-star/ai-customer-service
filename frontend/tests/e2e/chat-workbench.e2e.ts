@@ -80,7 +80,7 @@ async function installMockApi(page: Page): Promise<{ streamRequests: string[]; f
   const streamRequests: string[] = []
   const feedbackRequests: unknown[] = []
   const seededSession = session('session-1', 'Billing support', 2)
-  const createdSession = session('session-2', 'New conversation', 0)
+  const createdSession = session('session-2', '新建会话', 0)
   const persistedMessages = [
     message('user-seeded-1', 'user', 'Can I get a refund?'),
     message('assistant-seeded-1', 'assistant', 'Refunds are available within 30 days.'),
@@ -152,7 +152,7 @@ async function installMockApi(page: Page): Promise<{ streamRequests: string[]; f
       message('user-streamed-1', 'user', body.content),
       message('assistant-streamed-1', 'assistant', 'You can request a refund within 30 days.'),
     ]
-    streamedSession = session('session-2', 'New conversation', streamedMessages.length)
+    streamedSession = session('session-2', '新建会话', streamedMessages.length)
     await fulfillSse(route, [
       sseBlock('metadata', {
         retry: 1500,
@@ -213,9 +213,10 @@ async function installMockApi(page: Page): Promise<{ streamRequests: string[]; f
 
 async function signIn(page: Page): Promise<void> {
   await page.goto('/login')
-  await page.getByLabel('Email').fill('agent@example.com')
-  await page.getByLabel('Password').fill('correct-password')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveTitle('AI 智能客服')
+  await page.getByLabel('邮箱').fill('agent@example.com')
+  await page.getByLabel('密码').fill('correct-password')
+  await page.getByRole('button', { name: '登录' }).click()
   await expect(page).toHaveURL(/\/chat$/)
 }
 
@@ -225,22 +226,22 @@ test('covers login, session creation, streaming answer, citations, feedback, and
   await signIn(page)
   await expect(page.getByRole('heading', { name: 'Billing support' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'New conversation' }).click()
-  await expect(page.getByText('No messages yet.')).toBeVisible()
+  await page.getByRole('button', { name: '新建会话' }).click()
+  await expect(page.getByText('暂无消息。')).toBeVisible()
 
-  await page.getByRole('textbox', { name: 'Message' }).fill('How do refunds work?')
-  await page.getByRole('button', { name: 'Send message' }).click()
+  await page.getByRole('textbox', { name: '消息' }).fill('How do refunds work?')
+  await page.getByRole('button', { name: '发送消息' }).click()
 
   await expect(page.getByText('You can request a refund within 30 days.', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Source S1' }).click()
+  await page.getByRole('button', { name: '来源 S1' }).click()
   await expect(page.getByTestId('citation-panel')).toContainText('refund-policy.md')
   await expect(page.getByTestId('citation-panel')).toContainText('Refund window')
 
-  await page.getByLabel('Comment').fill('Clear answer')
-  await page.getByRole('button', { name: 'Submit feedback' }).click()
-  await expect(page.getByRole('button', { name: 'Feedback sent' })).toBeVisible()
+  await page.getByLabel('备注').fill('Clear answer')
+  await page.getByRole('button', { name: '提交反馈' }).click()
+  await expect(page.getByRole('button', { name: '已提交反馈' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.evaluate(() => localStorage.getItem('acs.auth'))).resolves.toBeNull()
   expect(api.streamRequests).toEqual(['How do refunds work?'])
@@ -258,17 +259,17 @@ test('covers stopping an in-flight answer and retrying the interrupted question'
   const api = await installMockApi(page)
 
   await signIn(page)
-  await page.getByRole('button', { name: 'New conversation' }).click()
+  await page.getByRole('button', { name: '新建会话' }).click()
 
-  await page.getByRole('textbox', { name: 'Message' }).fill('Please stop this answer')
-  await page.getByRole('button', { name: 'Send message' }).click()
-  await expect(page.getByRole('button', { name: 'Stop response' })).toBeVisible()
+  await page.getByRole('textbox', { name: '消息' }).fill('Please stop this answer')
+  await page.getByRole('button', { name: '发送消息' }).click()
+  await expect(page.getByRole('button', { name: '停止回答' })).toBeVisible()
   await page.waitForTimeout(100)
-  await page.getByRole('button', { name: 'Stop response' }).click()
-  await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await page.getByRole('button', { name: '停止回答' }).click()
+  await expect(page.getByText('已停止', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '重试' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Retry' }).click()
+  await page.getByRole('button', { name: '重试' }).click()
   await expect(page.getByText('You can request a refund within 30 days.', { exact: true })).toBeVisible()
   expect(api.streamRequests).toEqual(['Please stop this answer', 'Please stop this answer'])
 })

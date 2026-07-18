@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { Plus } from 'lucide-vue-next'
+import { Plus, MessageSquare, Trash2 } from 'lucide-vue-next'
+import SkeletonLoader from '@/components/shared/SkeletonLoader.vue'
+import EmptyState from '@/components/shared/EmptyState.vue'
 import type { SessionSummary } from '@/types/chat'
 
 defineProps<{
@@ -8,21 +10,30 @@ defineProps<{
   loading: boolean
 }>()
 
-defineEmits<{ select: [sessionUuid: string]; create: [] }>()
+const emit = defineEmits<{
+  select: [sessionUuid: string]
+  create: []
+  delete: [sessionUuid: string]
+}>()
+
+function onDelete(sessionUuid: string, event: MouseEvent) {
+  event.stopPropagation()
+  emit('delete', sessionUuid)
+}
 </script>
 
 <template>
   <aside
     class="session-sidebar"
-    aria-label="Conversations"
+    aria-label="会话列表"
   >
     <div class="sidebar-head">
-      <h2>Conversations</h2>
+      <h2>会话</h2>
       <button
         type="button"
         class="icon-button"
-        aria-label="New conversation"
-        title="New conversation"
+        aria-label="新建会话"
+        title="新建会话"
         @click="$emit('create')"
       >
         <Plus
@@ -36,26 +47,62 @@ defineEmits<{ select: [sessionUuid: string]; create: [] }>()
       v-if="loading"
       class="sidebar-state"
     >
-      Loading conversations...
+      <div
+        v-for="n in 5"
+        :key="n"
+        class="skeleton-row"
+      >
+        <SkeletonLoader
+          width="75%"
+          height="14px"
+        />
+        <SkeletonLoader
+          width="40%"
+          height="10px"
+        />
+      </div>
     </div>
     <div
       v-else-if="sessions.length === 0"
       class="sidebar-state"
     >
-      No conversations yet.
+      <EmptyState
+        :icon="MessageSquare"
+        title="暂无会话"
+        description="点击上方 + 创建你的第一个会话。"
+      />
     </div>
-    <button
+    <div
       v-for="session in sessions"
       v-else
       :key="session.uuid"
-      type="button"
       class="session-row"
       :class="{ active: session.uuid === selectedSessionUuid }"
-      @click="$emit('select', session.uuid)"
     >
-      <span class="session-title">{{ session.title || 'Untitled conversation' }}</span>
-      <span class="session-meta">{{ session.message_count }} messages</span>
-    </button>
+      <button
+        type="button"
+        class="session-select"
+        @click="emit('select', session.uuid)"
+      >
+        <MessageSquare
+          :size="16"
+          aria-hidden="true"
+        />
+        <span class="session-info">
+        <span class="session-title">{{ session.title || '未命名会话' }}</span>
+        <span class="session-meta">{{ session.message_count }} 条消息</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        class="delete-button"
+        aria-label="删除会话"
+        title="删除会话"
+        @click="onDelete(session.uuid, $event)"
+      >
+        <Trash2 :size="14" aria-hidden="true" />
+      </button>
+    </div>
   </aside>
 </template>
 
@@ -80,7 +127,7 @@ defineEmits<{ select: [sessionUuid: string]; create: [] }>()
 
 h2 {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 
 .icon-button {
@@ -100,20 +147,41 @@ h2 {
 }
 
 .session-row {
-  display: grid;
+  display: flex;
+  align-items: center;
   gap: var(--space-1);
-  width: 100%;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+}
+
+.session-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
   padding: var(--space-3) var(--space-4);
   border: 0;
-  border-bottom: 1px solid var(--color-border);
   background: transparent;
   color: var(--color-text);
   text-align: left;
+  cursor: pointer;
 }
 
 .session-row.active {
   box-shadow: inset 3px 0 0 var(--color-action);
   background: #eef8f8;
+}
+
+.session-row:hover {
+  background: color-mix(in srgb, var(--color-action) 5%, transparent);
+}
+
+.session-info {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
 }
 
 .session-title,
@@ -129,5 +197,37 @@ h2 {
 .session-meta {
   color: var(--color-text-muted);
   font-size: 0.82rem;
+}
+
+.delete-button {
+  display: inline-grid;
+  place-items: center;
+  margin-right: var(--space-2);
+  min-width: 28px;
+  min-height: 28px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms, color 120ms, border-color 120ms;
+}
+
+.session-row:hover .delete-button {
+  opacity: 1;
+}
+
+.delete-button:hover {
+  color: var(--color-danger);
+  border-color: var(--color-border);
+}
+
+.skeleton-row {
+  display: grid;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }
 </style>

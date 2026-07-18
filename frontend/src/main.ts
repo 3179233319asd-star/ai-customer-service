@@ -4,6 +4,7 @@ import App from './App.vue'
 import { router } from './router'
 import { installAuthTransport, useAuthStore } from './stores/auth'
 import './styles/tokens.css'
+import './styles/animations.css'
 import './styles/base.css'
 
 const app = createApp(App)

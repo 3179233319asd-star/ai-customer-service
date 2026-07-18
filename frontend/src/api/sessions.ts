@@ -26,3 +26,9 @@ export async function createSession(input: CreateSessionRequest): Promise<Sessio
 export function getSessionDetail(sessionUuid: string): Promise<SessionDetailPayload> {
   return request<SessionDetailPayload>(`/sessions/${encodeURIComponent(sessionUuid)}`)
 }
+
+export function deleteSession(sessionUuid: string): Promise<null> {
+  return request<null>(`/sessions/${encodeURIComponent(sessionUuid)}/archive`, {
+    method: 'POST',
+  })
+}

@@ -228,12 +228,20 @@ async def stream_chat_turn(
                 is_disconnected=request.is_disconnected,
             ):
                 yield encode_sse_event(event.event, event.data)
+        except AppException as exc:
+            yield encode_sse_event(
+                "error",
+                {
+                    "code": exc.code,
+                    "message": exc.message,
+                },
+            )
         except Exception as exc:
             yield encode_sse_event(
                 "error",
                 {
                     "code": exc.__class__.__name__,
-                    "message": "Chat stream failed.",
+                    "message": str(exc) or "Chat stream failed.",
                 },
             )
 

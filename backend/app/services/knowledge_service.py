@@ -29,6 +29,7 @@ from app.core.exceptions import (
 from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.knowledge_document import KnowledgeDocument
 from app.models.user import User
+from app.repositories.daily_usage_repository import DailyUsageRepository
 from app.repositories.knowledge_chunk_repository import KnowledgeChunkRepository
 from app.repositories.knowledge_document_repository import KnowledgeDocumentRepository
 from app.schemas.knowledge import (
@@ -70,6 +71,7 @@ class KnowledgeService:
         )
         self.embedding_client = embedding_client or build_embedding_client(settings)
         self.vector_store = vector_store or build_vector_store(settings)
+        self.daily_usage = DailyUsageRepository(session)
 
     async def upload_document(
         self,
@@ -153,6 +155,11 @@ class KnowledgeService:
                 ready_document = await self.documents.mark_ready(
                     parsed_document,
                     processed_at=self._now(),
+                )
+                embedding_tokens = sum(c.token_count for c in indexed_chunks)
+                await self.daily_usage.increment_upload(
+                    user_id=user.id,
+                    embedding_tokens=embedding_tokens,
                 )
             except (EmbeddingError, VectorStoreError) as exc:
                 failed_document = await self.documents.mark_failed(

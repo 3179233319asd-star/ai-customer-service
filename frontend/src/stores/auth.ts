@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { setAccessTokenProvider, setUnauthorizedHandler } from '@/api/client'
-import { login as loginApi, logout as logoutApi, type LoginCredentials } from '@/api/auth'
+import { login as loginApi, logout as logoutApi, register as registerApi, type LoginCredentials, type RegisterInput } from '@/api/auth'
 import type { UserProfile } from '@/types/auth'
 
 export const AUTH_STORAGE_KEY = 'acs.auth'
@@ -78,6 +78,13 @@ export const useAuthStore = defineStore('auth', () => {
     persist()
   }
 
+  async function registerUser(input: RegisterInput): Promise<void> {
+    const payload = await registerApi(input)
+    accessToken.value = payload.access_token
+    user.value = payload.user
+    persist()
+  }
+
   async function logoutUser(): Promise<void> {
     try {
       await logoutApi()
@@ -101,6 +108,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     isAuthenticated,
     login: loginUser,
+    register: registerUser,
     logout: logoutUser,
     clear,
     hydrate,

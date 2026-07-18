@@ -22,15 +22,18 @@ defineEmits<{
     :class="message.role"
   >
     <div class="message-head">
-      <strong>{{ message.role === 'user' ? 'You' : 'Assistant' }}</strong>
-      <span v-if="message.streamStatus === 'connecting'">Connecting</span>
-      <span v-else-if="message.streamStatus === 'streaming'">Streaming</span>
-      <span v-else-if="message.streamStatus === 'stopped'">Stopped</span>
-      <span v-else-if="message.streamStatus === 'interrupted'">Interrupted</span>
+      <span class="role-mark">{{ message.role === 'user' ? '你' : 'AI' }}</span>
+      <strong>{{ message.role === 'user' ? '用户提问' : '助手回答' }}</strong>
+      <span v-if="message.streamStatus === 'connecting'" class="stream-pill">正在连接</span>
+      <span v-else-if="message.streamStatus === 'streaming'" class="stream-pill active">正在回答</span>
+      <span v-else-if="message.streamStatus === 'stopped'" class="stream-pill">已停止</span>
+      <span v-else-if="message.streamStatus === 'interrupted'" class="stream-pill danger">已中断</span>
     </div>
-    <p class="message-text">
-      {{ message.content || (message.role === 'assistant' ? '...' : '') }}
-    </p>
+    <div class="message-bubble">
+      <p class="message-text">
+        {{ message.content || (message.role === 'assistant' ? '...' : '') }}
+      </p>
+    </div>
     <p
       v-if="message.streamError"
       class="message-error"
@@ -46,8 +49,8 @@ defineEmits<{
         :key="citation.citation_id"
         type="button"
         class="citation-button"
-        :aria-label="`Source ${citation.citation_id}`"
-        :title="`Source ${citation.citation_id}`"
+        :aria-label="`来源 ${citation.citation_id}`"
+        :title="`来源 ${citation.citation_id}`"
         @click="$emit('citation', citation)"
       >
         <FileText
@@ -67,7 +70,7 @@ defineEmits<{
         :size="15"
         aria-hidden="true"
       />
-      Retry
+      重试
     </button>
     <FeedbackControl
       v-if="message.role === 'assistant'"
@@ -81,7 +84,7 @@ defineEmits<{
 <style scoped>
 .message {
   max-width: min(760px, 100%);
-  padding: var(--space-4) 0;
+  padding: var(--space-3) 0;
 }
 
 .message.user {
@@ -90,11 +93,49 @@ defineEmits<{
 
 .message-head {
   display: flex;
-  gap: var(--space-2);
   align-items: center;
+  gap: var(--space-2);
   margin-bottom: var(--space-2);
   color: var(--color-text-muted);
   font-size: 0.82rem;
+}
+
+.role-mark {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-action);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.stream-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-canvas);
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.stream-pill.active {
+  background: color-mix(in srgb, var(--color-action) 12%, transparent);
+  color: var(--color-action);
+}
+
+.stream-pill.danger {
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  color: var(--color-danger);
+}
+
+.message-bubble {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  padding: var(--space-3) var(--space-4);
 }
 
 .message-text {
@@ -104,10 +145,13 @@ defineEmits<{
   line-height: 1.6;
 }
 
-.message.user .message-text {
-  border-radius: var(--radius-md);
+.message.user .message-bubble {
+  border-color: color-mix(in srgb, var(--color-action) 22%, var(--color-border));
   background: #e9f6f2;
-  padding: var(--space-3);
+}
+
+.message.assistant .message-bubble {
+  box-shadow: 0 1px 0 rgb(15 23 42 / 4%);
 }
 
 .message-error {

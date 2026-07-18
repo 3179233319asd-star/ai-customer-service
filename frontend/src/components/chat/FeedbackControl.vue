@@ -29,7 +29,7 @@ function submit(): void {
     @submit.prevent="submit"
   >
     <label>
-      Rating
+      评分
       <select
         v-model.number="rating"
         :disabled="disabled || submitted"
@@ -42,21 +42,21 @@ function submit(): void {
       </select>
     </label>
     <label>
-      Category
+      分类
       <select
         v-model="category"
         :disabled="disabled || submitted"
       >
-        <option value="helpful">Helpful</option>
-        <option value="not_helpful">Not helpful</option>
-        <option value="incorrect">Incorrect</option>
-        <option value="unsafe">Unsafe</option>
-        <option value="missing_citation">Missing citation</option>
-        <option value="other">Other</option>
+        <option value="helpful">有帮助</option>
+        <option value="not_helpful">没有帮助</option>
+        <option value="incorrect">不正确</option>
+        <option value="unsafe">不安全</option>
+        <option value="missing_citation">缺少引用</option>
+        <option value="other">其他</option>
       </select>
     </label>
     <label class="comment">
-      Comment
+      备注
       <textarea
         v-model="comment"
         maxlength="2000"
@@ -68,7 +68,7 @@ function submit(): void {
       type="submit"
       :disabled="disabled || submitted"
     >
-      {{ submitted ? 'Feedback sent' : 'Submit feedback' }}
+      {{ submitted ? '已提交反馈' : '提交反馈' }}
     </button>
   </form>
 </template>

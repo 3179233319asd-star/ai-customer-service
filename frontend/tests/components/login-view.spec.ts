@@ -29,6 +29,13 @@ describe('LoginView', () => {
     return { wrapper, router, store: useAuthStore() }
   }
 
+  it('introduces the AI customer service workbench before sign in', () => {
+    const { wrapper } = mountLogin()
+
+    expect(wrapper.text()).toContain('AI 客服工作台')
+    expect(wrapper.text()).toContain('安全登录后继续处理会话、知识库和反馈数据。')
+  })
+
   it('does not call the store when form input is invalid', async () => {
     const { wrapper, store } = mountLogin()
     const loginSpy = vi.spyOn(store, 'login')
@@ -36,7 +43,7 @@ describe('LoginView', () => {
     await wrapper.get('form').trigger('submit')
 
     expect(loginSpy).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Enter a valid email address.')
+    expect(wrapper.text()).toContain('请输入有效的邮箱地址。')
   })
 
   it('disables repeat submission while login is pending', async () => {
@@ -50,18 +57,23 @@ describe('LoginView', () => {
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 
-  it('shows API errors with trace details', async () => {
+  it('shows API error via toast store', async () => {
     const { wrapper, store } = mountLogin()
     vi.spyOn(store, 'login').mockRejectedValue(
-      new ApiError('Sign in failed.', 401, 'AUTHENTICATION_REQUIRED', 'trace-401'),
+      new ApiError('登录失败。', 401, 'AUTHENTICATION_REQUIRED', 'trace-401'),
     )
     await wrapper.get('input[type="email"]').setValue('agent@example.com')
     await wrapper.get('input[type="password"]').setValue('password123')
 
     await wrapper.get('form').trigger('submit')
+    await wrapper.vm.$nextTick()
 
-    expect(wrapper.text()).toContain('Sign in failed.')
-    expect(wrapper.text()).toContain('trace-401')
+    // Error is now dispatched to toast store — verify the store has the toast
+    const { useToastStore } = await import('@/stores/toast')
+    const toastStore = useToastStore()
+    expect(toastStore.toasts).toHaveLength(1)
+    expect(toastStore.toasts[0].message).toBe('登录失败。')
+    expect(toastStore.toasts[0].variant).toBe('error')
   })
 
   it('redirects only to local redirect targets after successful login', async () => {

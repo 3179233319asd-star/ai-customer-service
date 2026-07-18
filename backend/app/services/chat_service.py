@@ -142,6 +142,7 @@ class ChatService:
                 user_id=user_id,
                 prompt_tokens=answer.prompt_tokens,
                 completion_tokens=answer.completion_tokens,
+                retrieval_count=self._extract_retrieval_count(answer.retrieval_snapshot),
             )
             await self.session.commit()
             return ChatTurnResult(
@@ -323,6 +324,7 @@ class ChatService:
             user_id=user.id,
             prompt_tokens=final.prompt_tokens,
             completion_tokens=final.completion_tokens,
+            retrieval_count=self._extract_retrieval_count(final.retrieval_snapshot),
         )
         await self.session.commit()
         yield ChatStreamEvent(
@@ -341,6 +343,15 @@ class ChatService:
                 ),
             },
         )
+
+    @staticmethod
+    def _extract_retrieval_count(snapshot: dict[str, object]) -> int:
+        """Extract returned_count from a retrieval snapshot dict."""
+
+        count = snapshot.get("returned_count", 1)
+        if isinstance(count, int) and count > 0:
+            return count
+        return 1
 
     async def _enforce_daily_limit(self, *, user_id: int) -> None:
         """Reject a chat turn when the user's daily question limit is exhausted."""

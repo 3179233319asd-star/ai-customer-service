@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { LogOut, Menu, PanelRightClose, X } from 'lucide-vue-next'
+import { LogOut, Menu, PanelRightClose, Shield, X, AlertCircle, MessageSquare, Send } from 'lucide-vue-next'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 import MessageItem from '@/components/chat/MessageItem.vue'
 import SessionSidebar from '@/components/chat/SessionSidebar.vue'
+import EmptyState from '@/components/shared/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConversationStore } from '@/stores/conversations'
+import { useToastStore } from '@/stores/toast'
 import type { Citation, CreateFeedbackInput } from '@/types/chat'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const conversations = useConversationStore()
+const toastStore = useToastStore()
 const selectedCitation = ref<Citation | null>(null)
 const sidebarOpen = ref(false)
 const citationOpen = ref(false)
@@ -19,9 +22,9 @@ const messageList = ref<HTMLElement | null>(null)
 
 const isStreaming = computed(() => ['connecting', 'streaming'].includes(conversations.streamStatus))
 const liveText = computed(() => {
-  if (isStreaming.value) return 'Assistant is responding'
-  if (conversations.streamStatus === 'stopped') return 'Response stopped'
-  if (conversations.streamStatus === 'interrupted') return 'Response interrupted'
+  if (isStreaming.value) return '助手正在回答'
+  if (conversations.streamStatus === 'stopped') return '回答已停止'
+  if (conversations.streamStatus === 'interrupted') return '回答已中断'
   return ''
 })
 
@@ -47,13 +50,23 @@ async function signOut(): Promise<void> {
 }
 
 async function createSession(): Promise<void> {
-  await conversations.createNewSession('New conversation')
+  await conversations.createNewSession('新建会话')
   sidebarOpen.value = false
+  toastStore.success('会话已创建')
 }
 
 async function selectSession(sessionUuid: string): Promise<void> {
   await conversations.selectSession(sessionUuid)
   sidebarOpen.value = false
+}
+
+async function handleDeleteSession(sessionUuid: string): Promise<void> {
+  try {
+    await conversations.deleteSession(sessionUuid)
+    toastStore.success('会话已删除')
+  } catch {
+    toastStore.error('删除会话失败，请重试。')
+  }
 }
 
 async function send(content: string): Promise<void> {
@@ -75,6 +88,7 @@ function showCitation(citation: Citation): void {
 
 async function submitFeedback(messageUuid: string, input: CreateFeedbackInput): Promise<void> {
   await conversations.submitFeedback(messageUuid, input)
+  toastStore.success('感谢你的反馈！')
 }
 
 watch(() => conversations.messages.length, async () => {
@@ -102,8 +116,8 @@ onBeforeUnmount(() => {
     <button
       class="mobile-tool left"
       type="button"
-      aria-label="Open conversations"
-      title="Open conversations"
+      aria-label="打开会话列表"
+      title="打开会话列表"
       @click="sidebarOpen = true"
     >
       <Menu
@@ -124,8 +138,8 @@ onBeforeUnmount(() => {
       <button
         class="drawer-close"
         type="button"
-        aria-label="Close conversations"
-        title="Close conversations"
+        aria-label="关闭会话列表"
+        title="关闭会话列表"
         @click="sidebarOpen = false"
       >
         <X
@@ -139,30 +153,47 @@ onBeforeUnmount(() => {
         :loading="conversations.loadStatus === 'loading' && conversations.sessions.length === 0"
         @select="selectSession"
         @create="createSession"
+        @delete="handleDeleteSession"
       />
     </div>
 
     <section
       class="chat-region"
-      aria-label="Chat workbench"
+      aria-label="聊天工作台"
     >
       <header class="chat-header">
-        <div>
-          <h1>{{ conversations.selectedSession?.title || 'Customer support' }}</h1>
-          <p>{{ conversations.selectedSession ? `${conversations.selectedSession.message_count} messages` : 'Ready for a new conversation' }}</p>
+        <div class="header-copy">
+          <span class="eyebrow">AI 客服工作台</span>
+          <h1>{{ conversations.selectedSession?.title || '智能客服' }}</h1>
+          <p>{{ conversations.selectedSession ? `${conversations.selectedSession.message_count} 条消息 · 引用知识库回答` : '已准备好开始新会话' }}</p>
         </div>
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="Sign out"
-          title="Sign out"
-          @click="signOut"
-        >
-          <LogOut
-            :size="18"
-            aria-hidden="true"
-          />
-        </button>
+        <div class="header-actions">
+          <button
+            v-if="authStore.user?.role === 'admin'"
+            type="button"
+            class="icon-button"
+            aria-label="管理后台"
+            title="管理后台"
+            @click="router.push('/admin')"
+          >
+            <Shield
+              :size="18"
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="退出登录"
+            title="退出登录"
+            @click="signOut"
+          >
+            <LogOut
+              :size="18"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
       </header>
 
       <div
@@ -173,31 +204,50 @@ onBeforeUnmount(() => {
           v-if="conversations.loadStatus === 'error'"
           class="empty-state"
         >
-          <p>{{ conversations.loadError }}</p>
-          <button
-            type="button"
-            @click="initialize"
+          <EmptyState
+            :icon="AlertCircle"
+            title="加载失败"
+            :description="conversations.loadError ?? '会话数据加载出错。'"
+            variant="error"
           >
-            Reload
-          </button>
+            <template #action>
+              <button
+                type="button"
+                @click="initialize"
+              >
+                重新加载
+              </button>
+            </template>
+          </EmptyState>
         </div>
         <div
           v-else-if="!conversations.selectedSessionUuid"
           class="empty-state"
         >
-          <p>Select or create a conversation.</p>
-          <button
-            type="button"
-            @click="createSession"
+          <EmptyState
+            :icon="MessageSquare"
+            title="开始对话"
+            description="选择左侧会话，或新建一个开始提问。"
           >
-            New conversation
-          </button>
+            <template #action>
+              <button
+                type="button"
+                @click="createSession"
+              >
+                新建会话
+              </button>
+            </template>
+          </EmptyState>
         </div>
         <div
           v-else-if="conversations.messages.length === 0"
           class="empty-state"
         >
-          <p>No messages yet.</p>
+          <EmptyState
+            :icon="Send"
+            title="暂无消息"
+            description="在下方输入你的问题，AI 客服将为你解答。"
+          />
         </div>
         <MessageItem
           v-for="message in conversations.messages"
@@ -214,8 +264,9 @@ onBeforeUnmount(() => {
       <p
         aria-live="polite"
         class="live-status"
+        :class="{ active: Boolean(liveText) }"
       >
-        {{ liveText }}
+        {{ liveText || '输入问题后，助手会基于已上传知识文档回答。' }}
       </p>
       <ChatComposer
         :streaming="isStreaming"
@@ -228,8 +279,8 @@ onBeforeUnmount(() => {
     <button
       class="mobile-tool right"
       type="button"
-      aria-label="Open citation panel"
-      title="Open citation panel"
+      aria-label="打开引用面板"
+      title="打开引用面板"
       @click="citationOpen = true"
     >
       <PanelRightClose
@@ -251,8 +302,8 @@ onBeforeUnmount(() => {
       <button
         class="drawer-close"
         type="button"
-        aria-label="Close citation panel"
-        title="Close citation panel"
+        aria-label="关闭引用面板"
+        title="关闭引用面板"
         @click="citationOpen = false"
       >
         <X
@@ -261,23 +312,26 @@ onBeforeUnmount(() => {
         />
       </button>
       <h2 id="citation-title">
-        {{ selectedCitation?.original_filename || 'Citation' }}
+        {{ selectedCitation?.original_filename || '引用详情' }}
       </h2>
+      <p class="citation-subtitle">
+        助手回答中的来源会显示在这里，便于核对证据链。
+      </p>
       <div
         v-if="selectedCitation"
         class="citation-body"
       >
-        <p><strong>{{ selectedCitation.citation_id }}</strong> Score {{ selectedCitation.score }}</p>
+        <p><strong>{{ selectedCitation.citation_id }}</strong> 得分 {{ selectedCitation.score }}</p>
         <p v-if="selectedCitation.section_title">
           {{ selectedCitation.section_title }}
         </p>
         <p v-if="selectedCitation.page_number">
-          Page {{ selectedCitation.page_number }}
+          第 {{ selectedCitation.page_number }} 页
         </p>
         <dl>
-          <dt>Document</dt>
+          <dt>文档</dt>
           <dd>{{ selectedCitation.document_uuid }}</dd>
-          <dt>Chunk</dt>
+          <dt>片段</dt>
           <dd>{{ selectedCitation.chunk_uuid }}</dd>
         </dl>
       </div>
@@ -285,7 +339,7 @@ onBeforeUnmount(() => {
         v-else
         class="empty-citation"
       >
-        Select a source from an assistant response.
+        请从助手回答中选择一个来源。
       </p>
     </aside>
   </main>
@@ -297,7 +351,9 @@ onBeforeUnmount(() => {
   grid-template-columns: 280px minmax(0, 1fr) 360px;
   height: 100dvh;
   overflow: hidden;
-  background: var(--color-canvas);
+  background:
+    linear-gradient(180deg, rgb(8 126 139 / 5%), transparent 160px),
+    var(--color-canvas);
 }
 
 .sidebar-shell,
@@ -322,6 +378,18 @@ onBeforeUnmount(() => {
   background: var(--color-surface);
 }
 
+.header-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eyebrow {
+  color: var(--color-action);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
 h1,
 h2,
 p {
@@ -330,6 +398,15 @@ p {
 
 .chat-header h1 {
   font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .chat-header p,
@@ -341,13 +418,18 @@ p {
 .message-list {
   min-height: 0;
   overflow: auto;
-  padding: var(--space-6);
+  padding: var(--space-6) max(var(--space-6), calc((100% - 860px) / 2));
 }
 
 .live-status {
   min-height: 24px;
-  padding: 0 var(--space-4);
+  padding: var(--space-1) var(--space-4);
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
   font-size: 0.85rem;
+}
+
+.live-status.active {
+  color: var(--color-action);
 }
 
 .empty-state {
@@ -376,11 +458,22 @@ p {
 .citation-panel {
   display: grid;
   align-content: start;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-4);
   border-left: 1px solid var(--color-border);
   background: var(--color-surface);
   overflow: auto;
+}
+
+.citation-panel h2 {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.citation-subtitle {
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  line-height: 1.55;
 }
 
 .citation-body,
@@ -462,6 +555,10 @@ dd {
 
   .message-list {
     padding: var(--space-4);
+  }
+
+  .header-copy p {
+    display: none;
   }
 }
 </style>

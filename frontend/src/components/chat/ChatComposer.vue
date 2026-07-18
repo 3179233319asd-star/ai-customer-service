@@ -11,6 +11,11 @@ const emit = defineEmits<{ send: [content: string]; stop: [] }>()
 const content = ref('')
 const trimmed = computed(() => content.value.trim())
 const canSend = computed(() => !props.disabled && !props.streaming && trimmed.value.length > 0)
+const composerHint = computed(() => {
+  if (props.disabled) return '请选择或新建会话后再发送问题。'
+  if (props.streaming) return '助手正在回答，可随时停止。'
+  return 'Enter 发送，Shift + Enter 换行。'
+})
 
 function send(): void {
   if (!canSend.value) {
@@ -33,7 +38,10 @@ function onKeydown(event: KeyboardEvent): void {
     class="composer"
     @submit.prevent="send"
   >
-    <label for="chat-message">Message</label>
+    <div class="composer-head">
+      <label for="chat-message">提问</label>
+      <span>{{ composerHint }}</span>
+    </div>
     <div class="composer-box">
       <textarea
         id="chat-message"
@@ -41,8 +49,9 @@ function onKeydown(event: KeyboardEvent): void {
         name="message"
         maxlength="500"
         rows="3"
+        placeholder="输入客户问题，助手会结合知识库内容回答..."
         :disabled="disabled"
-        aria-label="Message"
+        aria-label="消息"
         @keydown="onKeydown"
       />
       <div class="composer-actions">
@@ -51,8 +60,8 @@ function onKeydown(event: KeyboardEvent): void {
           v-if="streaming"
           type="button"
           class="icon-button danger"
-          aria-label="Stop response"
-          title="Stop response"
+          aria-label="停止回答"
+          title="停止回答"
           @click="$emit('stop')"
         >
           <Square
@@ -64,8 +73,8 @@ function onKeydown(event: KeyboardEvent): void {
           v-else
           type="submit"
           class="icon-button primary"
-          aria-label="Send message"
-          title="Send message"
+          aria-label="发送消息"
+          title="发送消息"
           :disabled="!canSend"
         >
           <Send
@@ -87,9 +96,21 @@ function onKeydown(event: KeyboardEvent): void {
   background: var(--color-surface);
 }
 
+.composer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 label {
-  font-weight: 650;
+  font-weight: 700;
   font-size: 0.9rem;
+}
+
+.composer-head span {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
 }
 
 .composer-box {
@@ -108,6 +129,7 @@ textarea {
   border-radius: var(--radius-md);
   padding: var(--space-3);
   color: var(--color-text);
+  background: color-mix(in srgb, var(--color-canvas) 55%, white);
 }
 
 .composer-actions {
@@ -117,8 +139,10 @@ textarea {
 }
 
 .count {
+  min-width: 48px;
   color: var(--color-text-muted);
   font-size: 0.78rem;
+  text-align: center;
 }
 
 .icon-button {
@@ -138,5 +162,22 @@ textarea {
 .danger {
   background: #fff4f4;
   color: var(--color-danger);
+}
+
+@media (max-width: 560px) {
+  .composer-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .composer-box {
+    grid-template-columns: 1fr;
+  }
+
+  .composer-actions {
+    grid-template-columns: 1fr auto;
+    justify-items: end;
+  }
 }
 </style>

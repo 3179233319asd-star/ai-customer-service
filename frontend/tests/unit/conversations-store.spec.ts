@@ -242,7 +242,7 @@ describe('useConversationStore streaming', () => {
   it('rejects invalid send attempts and concurrent streams', async () => {
     const store = useConversationStore()
 
-    await expect(store.sendQuestion('Hello')).rejects.toThrow('Select a conversation')
+    await expect(store.sendQuestion('Hello')).rejects.toThrow('请先选择一个会话')
     await store.selectSession('session-a')
     await expect(store.sendQuestion('   ')).rejects.toThrow('Question must not be blank')
     await expect(store.sendQuestion('x'.repeat(501))).rejects.toThrow('Question must be at most 500 characters')
@@ -308,8 +308,8 @@ describe('useConversationStore feedback', () => {
       { ...message('assistant-1', 'assistant', 'Done'), clientId: 'a1', persisted: true, streamStatus: 'completed', streamError: null, originalQuestion: 'Hi' },
     )
 
-    await expect(store.submitFeedback('user-1', { rating: 5, category: 'helpful', comment: null, citation_id: null })).rejects.toThrow('Feedback is only available')
-    await expect(store.submitFeedback('', { rating: 5, category: 'helpful', comment: null, citation_id: null })).rejects.toThrow('Feedback is only available')
+    await expect(store.submitFeedback('user-1', { rating: 5, category: 'helpful', comment: null, citation_id: null })).rejects.toThrow('只能对已完成的助手回答提交反馈')
+    await expect(store.submitFeedback('', { rating: 5, category: 'helpful', comment: null, citation_id: null })).rejects.toThrow('只能对已完成的助手回答提交反馈')
 
     await store.submitFeedback('assistant-1', {
       rating: 4,
@@ -325,6 +325,6 @@ describe('useConversationStore feedback', () => {
       citation_id: 'C1',
     })
     expect(store.feedbackByMessageUuid['assistant-1']).toMatchObject({ uuid: 'feedback-1' } satisfies Partial<Feedback>)
-    await expect(store.submitFeedback('assistant-1', { rating: 5, category: 'helpful', comment: null, citation_id: null })).rejects.toThrow('Feedback has already been submitted')
+    await expect(store.submitFeedback('assistant-1', { rating: 5, category: 'helpful', comment: null, citation_id: null })).rejects.toThrow('这条回答已经提交过反馈')
   })
 })

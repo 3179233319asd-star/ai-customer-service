@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiError } from '@/api/client'
 import { createFeedback as createFeedbackApi } from '@/api/feedback'
-import { createSession, getSessionDetail, listSessions } from '@/api/sessions'
+import { createSession, deleteSession as deleteSessionApi, getSessionDetail, listSessions } from '@/api/sessions'
 import { streamChat, SseProtocolError, type ChatStreamEvent } from '@/api/sse'
 import type {
   CreateFeedbackInput,
@@ -67,7 +67,7 @@ function errorMessage(error: unknown): string {
   if (error instanceof ApiError || error instanceof SseProtocolError || error instanceof Error) {
     return error.message
   }
-  return 'The conversation stream failed.'
+  return '会话流式响应失败。'
 }
 
 export const useConversationStore = defineStore('conversations', () => {
@@ -147,6 +147,19 @@ export const useConversationStore = defineStore('conversations', () => {
     await selectSession(created.uuid)
   }
 
+  async function deleteSession(sessionUuid: string): Promise<void> {
+    await deleteSessionApi(sessionUuid)
+    sessions.value = sessions.value.filter((item) => item.uuid !== sessionUuid)
+    if (selectedSessionUuid.value === sessionUuid) {
+      selectedSessionUuid.value = null
+      messages.value = []
+      streamStatus.value = 'idle'
+      if (sessions.value.length > 0) {
+        await selectSession(sessions.value[0].uuid)
+      }
+    }
+  }
+
   function activeAssistant(): UiMessage | null {
     return messages.value.find((message) => message.clientId === activeAssistantClientId) ?? null
   }
@@ -201,7 +214,7 @@ export const useConversationStore = defineStore('conversations', () => {
 
   function validateQuestion(content: string): string {
     if (!selectedSessionUuid.value) {
-      throw new Error('Select a conversation before sending a question.')
+      throw new Error('请先选择一个会话再发送问题。')
     }
     const question = content.trim()
     if (!question) {
@@ -281,10 +294,10 @@ export const useConversationStore = defineStore('conversations', () => {
       !message.persisted ||
       message.streamStatus !== 'completed'
     ) {
-      throw new Error('Feedback is only available for completed assistant responses.')
+      throw new Error('只能对已完成的助手回答提交反馈。')
     }
     if (feedbackByMessageUuid.value[messageUuid]) {
-      throw new Error('Feedback has already been submitted for this response.')
+      throw new Error('这条回答已经提交过反馈。')
     }
     feedbackByMessageUuid.value[messageUuid] = await createFeedbackApi(messageUuid, input)
   }
@@ -314,6 +327,7 @@ export const useConversationStore = defineStore('conversations', () => {
     loadSessions,
     selectSession,
     createNewSession,
+    deleteSession,
     sendQuestion,
     stopStream,
     retryLastQuestion,

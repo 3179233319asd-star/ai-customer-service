@@ -79,6 +79,24 @@ class DailyUsageRepository:
         await self.session.refresh(usage)
         return usage
 
+    async def increment_upload(
+        self,
+        *,
+        user_id: int,
+        embedding_tokens: int = 0,
+    ) -> DailyUsage:
+        """Increment upload count and embedding token usage."""
+
+        usage = await self.get_or_create(
+            user_id=user_id,
+            usage_date=datetime.now(UTC).date(),
+        )
+        usage.upload_count += 1
+        usage.embedding_tokens += embedding_tokens
+        await self.session.flush()
+        await self.session.refresh(usage)
+        return usage
+
     async def increment_llm_error(self, *, user_id: int) -> DailyUsage:
         """Increment the daily LLM error counter."""
 
