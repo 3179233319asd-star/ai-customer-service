@@ -292,6 +292,24 @@ def test_create_chat_turn_validates_blank_content(client: TestClient) -> None:
     assert body["code"] == "VALIDATION_ERROR"
 
 
+def test_create_chat_turn_rejects_question_over_500_characters(
+    client: TestClient,
+) -> None:
+    auth_data = register_user(client, email="long-chat-api@example.com")
+    session = create_session(client, auth_data["access_token"])
+
+    response = client.post(
+        f"/api/v1/sessions/{session['uuid']}/chat",
+        headers=auth_headers(auth_data["access_token"]),
+        json={"content": "a" * 501},
+    )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "VALIDATION_ERROR"
+
+
 def parse_sse_events(text: str) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     for block in text.strip().split("\n\n"):
@@ -390,6 +408,24 @@ def test_stream_chat_turn_validates_blank_content(client: TestClient) -> None:
         f"/api/v1/sessions/{session['uuid']}/chat/stream",
         headers=auth_headers(auth_data["access_token"]),
         json={"content": "   "},
+    )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "VALIDATION_ERROR"
+
+
+def test_stream_chat_turn_rejects_question_over_500_characters(
+    client: TestClient,
+) -> None:
+    auth_data = register_user(client, email="long-stream-chat-api@example.com")
+    session = create_session(client, auth_data["access_token"])
+
+    response = client.post(
+        f"/api/v1/sessions/{session['uuid']}/chat/stream",
+        headers=auth_headers(auth_data["access_token"]),
+        json={"content": "a" * 501},
     )
 
     assert response.status_code == 422

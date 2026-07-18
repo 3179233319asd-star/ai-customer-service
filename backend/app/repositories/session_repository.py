@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.message import Message
 from app.models.session import ConversationSession
+from app.models.user import User
 
 
 class SessionRepository:
@@ -115,3 +116,49 @@ class SessionRepository:
         await self.session.flush()
         await self.session.refresh(conversation)
         return conversation
+
+    async def list_all(
+        self,
+        *,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[tuple[ConversationSession, User]], int]:
+        """Return all non-deleted sessions with joined owner, newest first."""
+
+        total_result = await self.session.execute(
+            select(func.count(ConversationSession.id)).where(
+                ConversationSession.deleted_at.is_(None),
+            )
+        )
+        total = int(total_result.scalar_one())
+
+        sort_timestamp = func.coalesce(
+            ConversationSession.last_message_at,
+            ConversationSession.created_at,
+        )
+        result = await self.session.execute(
+            select(ConversationSession, User)
+            .join(User, ConversationSession.user_id == User.id)
+            .where(ConversationSession.deleted_at.is_(None))
+            .order_by(desc(sort_timestamp), desc(ConversationSession.id))
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.all()), total
+
+    async def get_any_by_uuid(
+        self,
+        *,
+        session_uuid: str,
+    ) -> tuple[ConversationSession, User] | None:
+        """Return a non-deleted session with its owner, regardless of user."""
+
+        result = await self.session.execute(
+            select(ConversationSession, User)
+            .join(User, ConversationSession.user_id == User.id)
+            .where(
+                ConversationSession.uuid == session_uuid,
+                ConversationSession.deleted_at.is_(None),
+            )
+        )
+        return result.one_or_none()

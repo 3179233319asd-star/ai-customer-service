@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.feedback import Feedback
@@ -81,3 +81,40 @@ class FeedbackRepository:
         await self.session.flush()
         await self.session.refresh(feedback)
         return feedback
+
+    async def aggregate_stats(self) -> dict[str, object]:
+        """Return aggregate feedback statistics across all users."""
+
+        total_result = await self.session.execute(
+            select(func.count(Feedback.id))
+        )
+        total = int(total_result.scalar_one())
+
+        rating_result = await self.session.execute(
+            select(Feedback.rating, func.count(Feedback.id))
+            .group_by(Feedback.rating)
+            .order_by(Feedback.rating)
+        )
+        rating_distribution = {
+            str(rating): count for rating, count in rating_result.all()
+        }
+
+        avg_rating_result = await self.session.execute(
+            select(func.avg(Feedback.rating))
+        )
+        avg_rating = avg_rating_result.scalar()
+        avg_rating_float = round(float(avg_rating), 2) if avg_rating is not None else None
+
+        category_result = await self.session.execute(
+            select(Feedback.category, func.count(Feedback.id))
+            .group_by(Feedback.category)
+            .order_by(func.count(Feedback.id).desc())
+        )
+        category_counts = {category: count for category, count in category_result.all()}
+
+        return {
+            "total": total,
+            "rating_distribution": rating_distribution,
+            "average_rating": avg_rating_float,
+            "category_counts": category_counts,
+        }

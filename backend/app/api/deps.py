@@ -6,12 +6,13 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.exceptions import AuthenticationRequired
+from app.core.exceptions import AuthenticationRequired, PermissionDenied
 from app.db.session import get_db_session
 from app.models.user import User
+from app.services.chat_service import ChatService
 from app.services.feedback_service import FeedbackService
 from app.services.knowledge_service import KnowledgeService
-from app.services.chat_service import ChatService
+from app.services.admin_service import AdminService
 from app.services.session_service import SessionService
 from app.services.user_service import UserService
 
@@ -75,6 +76,15 @@ def get_feedback_service(session: DbSession) -> FeedbackService:
     return FeedbackService(session=session)
 
 
+def get_admin_service(
+    session: DbSession,
+    settings: AppSettings,
+) -> AdminService:
+    """Return the request-scoped admin analytics service."""
+
+    return AdminService(session=session, settings=settings)
+
+
 async def get_current_user(
     claims: Annotated[dict[str, Any], Depends(get_current_token_claims)],
     user_service: Annotated[UserService, Depends(get_user_service)],
@@ -85,3 +95,13 @@ async def get_current_user(
     if not subject:
         raise AuthenticationRequired("Authentication token subject is missing.")
     return await user_service.get_active_user_by_uuid(str(subject))
+
+
+async def get_current_admin_user(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    """Resolve the current authenticated admin user."""
+
+    if current_user.role != "admin":
+        raise PermissionDenied("Administrator role is required.")
+    return current_user

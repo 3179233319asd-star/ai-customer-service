@@ -31,7 +31,13 @@ from app.models.knowledge_document import KnowledgeDocument
 from app.models.user import User
 from app.repositories.knowledge_chunk_repository import KnowledgeChunkRepository
 from app.repositories.knowledge_document_repository import KnowledgeDocumentRepository
-from app.schemas.knowledge import KnowledgeDocumentPayload, KnowledgeDocumentResponse
+from app.schemas.knowledge import (
+    KnowledgeDocumentListPayload,
+    KnowledgeDocumentPayload,
+    KnowledgeDocumentResponse,
+    KnowledgeDocumentStatusResponse,
+    KnowledgeDocumentSummary,
+)
 
 
 @dataclass(frozen=True)
@@ -180,15 +186,11 @@ class KnowledgeService:
     async def delete_document(
         self,
         *,
-        user: User,
         document_uuid: str,
     ) -> KnowledgeUploadResult:
-        """Soft-delete an owned document, its chunks, and external vectors."""
+        """Soft-delete any non-deleted knowledge document, chunks, and vectors (admin)."""
 
-        document = await self.documents.get_owned_active_by_uuid(
-            user_id=user.id,
-            document_uuid=document_uuid,
-        )
+        document = await self.documents.get_by_uuid(document_uuid)
         if document is None:
             raise KnowledgeDocumentNotFound()
 
@@ -220,6 +222,74 @@ class KnowledgeService:
         except SQLAlchemyError as exc:
             await self.session.rollback()
             raise ServiceUnavailable("Unable to delete knowledge document.") from exc
+
+    async def list_documents(
+        self,
+        *,
+        user: User,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> KnowledgeDocumentListPayload:
+        """Return a paginated list of the user's knowledge documents."""
+
+        documents = await self.documents.list_by_user(
+            user_id=user.id,
+            offset=offset,
+            limit=limit,
+        )
+        total = await self.documents.count_by_user(user_id=user.id)
+        return KnowledgeDocumentListPayload(
+            documents=[
+                KnowledgeDocumentSummary.from_document(doc) for doc in documents
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def get_document(
+        self,
+        *,
+        user: User,
+        document_uuid: str,
+    ) -> KnowledgeDocumentPayload:
+        """Return a single knowledge document with its chunks, owner-only."""
+
+        document = await self.documents.get_owned_active_by_uuid(
+            user_id=user.id,
+            document_uuid=document_uuid,
+        )
+        if document is None:
+            raise KnowledgeDocumentNotFound()
+
+        chunks = await self.chunks.list_by_document(document_id=document.id)
+        return KnowledgeDocumentPayload(
+            document=KnowledgeDocumentResponse.from_document(document, chunks),
+        )
+
+    async def get_document_status(
+        self,
+        *,
+        user: User,
+        document_uuid: str,
+    ) -> KnowledgeDocumentStatusResponse:
+        """Return lightweight status for a single document, owner-only."""
+
+        document = await self.documents.get_owned_active_by_uuid(
+            user_id=user.id,
+            document_uuid=document_uuid,
+        )
+        if document is None:
+            raise KnowledgeDocumentNotFound()
+
+        return KnowledgeDocumentStatusResponse(
+            uuid=document.uuid,
+            status=document.status,
+            chunk_count=document.chunk_count,
+            error_message=document.error_message,
+            created_at=document.created_at,
+            processed_at=document.processed_at,
+        )
 
     def _normalize_filename(self, filename: str | None) -> str:
         """Return a safe original filename."""

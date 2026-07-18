@@ -7,7 +7,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import get_chat_service, get_current_user, get_session_service
+from app.api.deps import (
+    AppSettings,
+    get_chat_service,
+    get_current_user,
+    get_session_service,
+)
+from app.core.exceptions import AppException
 from app.models.user import User
 from app.schemas.response import ApiResponse
 from app.schemas.session import (
@@ -27,6 +33,32 @@ from app.services.chat_service import ChatService
 from app.services.session_service import SessionService
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+
+
+def validate_chat_question_length(content: str, max_question_length: int) -> None:
+    """Reject chat questions that exceed the configured product limit."""
+
+    if len(content) <= max_question_length:
+        return
+    raise AppException(
+        code="VALIDATION_ERROR",
+        message="Request validation failed.",
+        status_code=422,
+        details={
+            "errors": [
+                {
+                    "type": "string_too_long",
+                    "loc": ["body", "content"],
+                    "msg": (
+                        "Chat content must be at most "
+                        f"{max_question_length} characters."
+                    ),
+                    "input_length": len(content),
+                    "ctx": {"max_length": max_question_length},
+                }
+            ]
+        },
+    )
 
 
 def encode_sse_event(event: str, data: dict[str, object]) -> str:
@@ -172,11 +204,16 @@ async def stream_chat_turn(
     session_uuid: str,
     payload: ChatRequest,
     request: Request,
+    settings: AppSettings,
     current_user: Annotated[User, Depends(get_current_user)],
     chat_service: Annotated[ChatService, Depends(get_chat_service)],
 ) -> StreamingResponse:
     """Create one streaming RAG chat turn in an owned session."""
 
+    validate_chat_question_length(
+        content=payload.content,
+        max_question_length=settings.max_question_length,
+    )
     await chat_service.ensure_owned_session(
         user=current_user,
         session_uuid=session_uuid,
@@ -220,11 +257,16 @@ async def create_chat_turn(
     session_uuid: str,
     payload: ChatRequest,
     request: Request,
+    settings: AppSettings,
     current_user: Annotated[User, Depends(get_current_user)],
     chat_service: Annotated[ChatService, Depends(get_chat_service)],
 ) -> ApiResponse[ChatTurnPayload]:
     """Create one non-streaming RAG chat turn in an owned session."""
 
+    validate_chat_question_length(
+        content=payload.content,
+        max_question_length=settings.max_question_length,
+    )
     result = await chat_service.create_chat_turn(
         user=current_user,
         session_uuid=session_uuid,

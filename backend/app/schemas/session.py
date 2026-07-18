@@ -44,9 +44,9 @@ class AppendMessageRequest(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    """Request body for creating a non-streaming chat turn."""
+    """Request body for creating a chat turn."""
 
-    content: str = Field(min_length=1, max_length=20000)
+    content: str = Field(min_length=1)
 
     @field_validator("content")
     @classmethod

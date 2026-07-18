@@ -180,3 +180,39 @@ class KnowledgeDocumentRepository:
         await self.session.flush()
         await self.session.refresh(document)
         return document
+
+    async def list_by_user(
+        self,
+        *,
+        user_id: int,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> list[KnowledgeDocument]:
+        """Return non-deleted documents owned by a user, newest first."""
+
+        result = await self.session.execute(
+            select(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.uploaded_by == user_id,
+                KnowledgeDocument.deleted_at.is_(None),
+            )
+            .order_by(desc(KnowledgeDocument.created_at))
+            .offset(offset)
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def count_by_user(self, *, user_id: int) -> int:
+        """Return the total number of non-deleted documents for a user."""
+
+        from sqlalchemy import func
+
+        result = await self.session.execute(
+            select(func.count())
+            .select_from(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.uploaded_by == user_id,
+                KnowledgeDocument.deleted_at.is_(None),
+            )
+        )
+        return result.scalar_one()
