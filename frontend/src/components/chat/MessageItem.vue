@@ -32,8 +32,8 @@ function formatScore(score: number): string {
     :class="message.role"
   >
     <div class="message-head">
-      <span class="role-mark">{{ message.role === 'user' ? '你' : 'AI' }}</span>
-      <strong>{{ message.role === 'user' ? '用户提问' : '助手回答' }}</strong>
+      <span class="role-mark">{{ message.role === 'user' ? '你' : 'A' }}</span>
+      <strong>{{ message.role === 'user' ? '你' : '助手' }}</strong>
       <span v-if="message.streamStatus === 'connecting'" class="stream-pill">正在连接</span>
       <span v-else-if="message.streamStatus === 'streaming'" class="stream-pill active">正在回答</span>
       <span v-else-if="message.streamStatus === 'stopped'" class="stream-pill">已停止</span>
@@ -124,8 +124,10 @@ function formatScore(score: number): string {
   font-size: 0.82rem;
 }
 
-.message.user .message-head {
-  flex-direction: row-reverse;
+.message.user .message-head,
+.message.user .citations,
+.message.user .retry-button {
+  justify-content: flex-end;
 }
 
 .role-mark {
