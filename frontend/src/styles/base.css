@@ -1,0 +1,78 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0;
+  color: var(--color-text);
+  background: var(--color-canvas);
+  scrollbar-gutter: stable;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  letter-spacing: 0;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+  border-radius: 6px;
+}
+
+/* Button micro-interactions */
+button,
+.button {
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    transform 100ms ease,
+    box-shadow 150ms ease,
+    opacity 150ms ease;
+}
+
+button:not(:disabled):active,
+.button:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+button:not(:disabled):hover,
+.button:not(:disabled):hover {
+  filter: brightness(1.05);
+}
+
+/* Input micro-interactions */
+input,
+textarea,
+select {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+}
+
+/* Subtle hover lift for cards */
+.card-hoverable:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 6%);
+}

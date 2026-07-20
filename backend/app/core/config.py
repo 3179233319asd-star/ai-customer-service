@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     rag_history_turns: int = 6
     rag_chunk_size: int = 800
     rag_chunk_overlap: int = 120
+    rag_route_top_k: int = 3
+    rag_route_threshold: float = 0.3
 
     max_question_length: int = 500
     daily_question_limit: int = 100

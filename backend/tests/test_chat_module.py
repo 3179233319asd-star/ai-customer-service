@@ -31,6 +31,12 @@ from app.services.rag_answer_service import (
 
 TEST_JWT_SECRET = "chat-module-test-secret-key-with-32-bytes"
 
+FAKE_INTENT: dict[str, object] = {
+    "intent": "product_inquiry",
+    "confidence": 0.95,
+    "skipped_retrieval": False,
+}
+
 
 @pytest.fixture()
 def settings() -> Settings:
@@ -99,8 +105,10 @@ class FakeRagAnswerService:
             retrieval_snapshot={
                 "query": question,
                 "returned_count": 1,
-                "vector_collection": "test-knowledge",
+                "vector_collection": "default",
             },
+            intent=FAKE_INTENT,
+            suggestions=[],
         )
 
 
@@ -137,8 +145,9 @@ class FakeStreamingRagAnswerService(FakeRagAnswerService):
             retrieval_snapshot={
                 "query": question,
                 "returned_count": 1,
-                "vector_collection": "test-knowledge",
+                "vector_collection": "default",
             },
+            intent=FAKE_INTENT,
         )
         yield RagStreamDelta(content="Refunds are ")
         yield RagStreamDelta(content="available within 30 days. [C1]")
@@ -157,8 +166,10 @@ class FakeStreamingRagAnswerService(FakeRagAnswerService):
             retrieval_snapshot={
                 "query": question,
                 "returned_count": 1,
-                "vector_collection": "test-knowledge",
+                "vector_collection": "default",
             },
+            intent=FAKE_INTENT,
+            suggestions=[],
         )
 
 
@@ -186,6 +197,7 @@ class SlowStreamingRagAnswerService:
             model_name="test-chat-llm",
             citations=[],
             retrieval_snapshot={"query": question, "returned_count": 0},
+            intent=FAKE_INTENT,
         )
         await asyncio.sleep(0.05)
         yield RagStreamDelta(content="late")
@@ -196,6 +208,7 @@ class SlowStreamingRagAnswerService:
             finish_reason="stop",
             citations=[],
             retrieval_snapshot={"query": question, "returned_count": 0},
+            intent=FAKE_INTENT,
         )
 
 

@@ -110,17 +110,18 @@ class ChatService:
                     self.settings.rag_history_turns,
                 ),
             )
+            answer = await self.rag_answer_service.generate_answer(
+                user=user,
+                question=question,
+                history_messages=history_messages,
+            )
             user_message = await self.messages.create(
                 session_id=conversation.id,
                 user_id=user_id,
                 role="user",
                 content=question,
                 content_hash=sha256(question.encode("utf-8")).hexdigest(),
-            )
-            answer = await self.rag_answer_service.generate_answer(
-                user=user,
-                question=question,
-                history_messages=history_messages,
+                metadata_json=answer.intent,
             )
             assistant_message = await self.messages.create(
                 session_id=conversation.id,
@@ -142,6 +143,7 @@ class ChatService:
                 user_id=user_id,
                 prompt_tokens=answer.prompt_tokens,
                 completion_tokens=answer.completion_tokens,
+                retrieval_count=self._extract_retrieval_count(answer.retrieval_snapshot),
             )
             await self.session.commit()
             return ChatTurnResult(
@@ -283,6 +285,7 @@ class ChatService:
                         "model_name": rag_event.model_name,
                         "citations": rag_event.citations,
                         "retrieval_snapshot": rag_event.retrieval_snapshot,
+                        "intent": rag_event.intent,
                     },
                 )
             elif isinstance(rag_event, RagStreamDelta):
@@ -303,6 +306,10 @@ class ChatService:
 
         if final is None:
             raise ServiceUnavailable("Chat stream ended before final metadata.")
+        # Persist intent on the user message after streaming completes
+        if metadata is not None:
+            user_message.metadata_json = metadata.intent
+            self.session.add(user_message)
         assistant_message = await self.messages.create(
             session_id=conversation.id,
             user_id=None,
@@ -323,6 +330,7 @@ class ChatService:
             user_id=user.id,
             prompt_tokens=final.prompt_tokens,
             completion_tokens=final.completion_tokens,
+            retrieval_count=self._extract_retrieval_count(final.retrieval_snapshot),
         )
         await self.session.commit()
         yield ChatStreamEvent(
@@ -339,8 +347,23 @@ class ChatService:
                     if metadata is not None
                     else final.retrieval_snapshot
                 ),
+                "intent": (
+                    metadata.intent
+                    if metadata is not None
+                    else final.intent
+                ),
+                "suggestions": final.suggestions,
             },
         )
+
+    @staticmethod
+    def _extract_retrieval_count(snapshot: dict[str, object]) -> int:
+        """Extract returned_count from a retrieval snapshot dict."""
+
+        count = snapshot.get("returned_count", 1)
+        if isinstance(count, int) and count > 0:
+            return count
+        return 1
 
     async def _enforce_daily_limit(self, *, user_id: int) -> None:
         """Reject a chat turn when the user's daily question limit is exhausted."""

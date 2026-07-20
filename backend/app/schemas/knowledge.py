@@ -95,3 +95,57 @@ class KnowledgeDocumentPayload(BaseModel):
     """Wrapper payload for a single knowledge document."""
 
     document: KnowledgeDocumentResponse
+
+
+class KnowledgeDocumentSummary(BaseModel):
+    """Lightweight knowledge document summary for list views."""
+
+    uuid: str
+    original_filename: str
+    file_type: str
+    mime_type: str
+    file_size_bytes: int
+    status: str
+    chunk_count: int
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    processed_at: datetime | None
+
+    @classmethod
+    def from_document(cls, document: KnowledgeDocument) -> "KnowledgeDocumentSummary":
+        """Build a summary from an ORM document."""
+
+        return cls(
+            uuid=document.uuid,
+            original_filename=document.original_filename,
+            file_type=document.file_type,
+            mime_type=document.mime_type,
+            file_size_bytes=document.file_size_bytes,
+            status=document.status,
+            chunk_count=document.chunk_count,
+            error_message=document.error_message,
+            created_at=document.created_at,
+            updated_at=document.updated_at,
+            processed_at=document.processed_at,
+        )
+
+
+class KnowledgeDocumentListPayload(BaseModel):
+    """Paginated knowledge document list response."""
+
+    documents: list[KnowledgeDocumentSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class KnowledgeDocumentStatusResponse(BaseModel):
+    """Lightweight document status for polling."""
+
+    uuid: str
+    status: str
+    chunk_count: int
+    error_message: str | None
+    created_at: datetime
+    processed_at: datetime | None

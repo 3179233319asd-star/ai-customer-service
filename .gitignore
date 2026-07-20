@@ -19,11 +19,14 @@ node_modules/
 dist/
 coverage/
 .vite/
+frontend/test-results/
 
 # Runtime storage
+storage/
 backend/storage/uploads/*
 !backend/storage/uploads/.gitkeep
 backend/storage/chroma/
+dev-demo.db
 
 # Logs
 *.log
@@ -38,3 +41,12 @@ Thumbs.db
 
 # Office temporary files
 ~$*.docx
+
+# Temporary / extracted files
+docx_unpacked/
+requirements_extracted.txt
+*笔试题*
+temp_output.md
+
+# Claude Code
+.claude/

@@ -6,7 +6,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import (
-    FeedbackAlreadyExists,
     FeedbackCitationNotFound,
     MessageNotFound,
     ServiceUnavailable,
@@ -57,7 +56,15 @@ class FeedbackService:
                 chunk_unique_key=chunk_unique_key,
             )
             if duplicate is not None:
-                raise FeedbackAlreadyExists()
+                # Allow re-rating: update existing feedback in place
+                duplicate.rating = rating
+                duplicate.category = category
+                duplicate.comment = comment
+                duplicate.citation_snapshot = citation_snapshot
+                await self.session.flush()
+                await self.session.refresh(duplicate)
+                await self.session.commit()
+                return duplicate, message
 
             feedback = await self.feedback.create(
                 user_id=user.id,
@@ -70,7 +77,7 @@ class FeedbackService:
             )
             await self.session.commit()
             return feedback, message
-        except (MessageNotFound, FeedbackAlreadyExists, FeedbackCitationNotFound):
+        except (MessageNotFound, FeedbackCitationNotFound):
             raise
         except SQLAlchemyError as exc:
             await self.session.rollback()

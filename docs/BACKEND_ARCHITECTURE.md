@@ -98,7 +98,7 @@ This foundation is consumed by the non-streaming and streaming chat endpoints. A
 
 Chat turn:
 
-1. `POST /api/v1/sessions/{session_uuid}/chat` validates non-blank customer content.
+1. `POST /api/v1/sessions/{session_uuid}/chat` validates non-blank customer content and enforces the configured `MAX_QUESTION_LENGTH` limit.
 2. `ChatService.create_chat_turn` loads the owned, non-deleted session and returns `SESSION_NOT_FOUND` for missing or cross-user access.
 3. The service checks today's `daily_usage.message_count` against `DAILY_QUESTION_LIMIT`.
 4. The service loads recent history before inserting the current question, then writes the user message with a SHA-256 content hash.
@@ -112,7 +112,7 @@ If retrieval, embedding, vector storage, LLM completion, or persistence fails, t
 
 Streaming chat turn:
 
-1. `POST /api/v1/sessions/{session_uuid}/chat/stream` validates non-blank customer content and returns `text/event-stream`.
+1. `POST /api/v1/sessions/{session_uuid}/chat/stream` validates non-blank customer content, enforces the configured `MAX_QUESTION_LENGTH` limit, and returns `text/event-stream`.
 2. The API route stays thin: it delegates to `ChatService.stream_chat_turn` and encodes service events as SSE frames.
 3. `ChatService` validates session ownership, checks daily quota, loads recent history, writes the user message, and starts `RagAnswerService.stream_answer`.
 4. `RagAnswerService` performs retrieval, builds the same structured prompt used by non-streaming answers, emits metadata, streams LLM deltas through `LLMClient.stream`, and returns final usage metadata.

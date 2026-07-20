@@ -181,7 +181,7 @@ def test_retriever_returns_ranked_citations_and_snapshot(
         assert result.snapshot.returned_count == 1
         assert result.snapshot.candidates_considered >= 1
         assert result.snapshot.embedding_model == "test-keyword-embedding"
-        assert result.snapshot.vector_collection == settings.chroma_collection_name
+        assert result.snapshot.vector_collection == "default"
 
     asyncio.run(run())
 

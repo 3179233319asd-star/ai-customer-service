@@ -67,6 +67,7 @@ class KnowledgeDocumentRepository:
     async def create(
         self,
         *,
+        knowledge_base_id: int,
         uploaded_by: int,
         original_filename: str,
         stored_filename: str,
@@ -80,6 +81,7 @@ class KnowledgeDocumentRepository:
         """Create and persist knowledge document metadata."""
 
         document = KnowledgeDocument(
+            knowledge_base_id=knowledge_base_id,
             uploaded_by=uploaded_by,
             original_filename=original_filename,
             stored_filename=stored_filename,
@@ -180,3 +182,54 @@ class KnowledgeDocumentRepository:
         await self.session.flush()
         await self.session.refresh(document)
         return document
+
+    async def list_by_user(
+        self,
+        *,
+        user_id: int,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> list[KnowledgeDocument]:
+        """Return non-deleted documents owned by a user, newest first."""
+
+        result = await self.session.execute(
+            select(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.uploaded_by == user_id,
+                KnowledgeDocument.deleted_at.is_(None),
+            )
+            .order_by(desc(KnowledgeDocument.created_at))
+            .offset(offset)
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def count_by_user(self, *, user_id: int) -> int:
+        """Return the total number of non-deleted documents for a user."""
+
+        from sqlalchemy import func
+
+        result = await self.session.execute(
+            select(func.count())
+            .select_from(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.uploaded_by == user_id,
+                KnowledgeDocument.deleted_at.is_(None),
+            )
+        )
+        return result.scalar_one()
+
+    async def count_active_by_kb(self, *, kb_id: int) -> int:
+        """Return the number of non-deleted documents in a knowledge base."""
+
+        from sqlalchemy import func
+
+        result = await self.session.execute(
+            select(func.count())
+            .select_from(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.knowledge_base_id == kb_id,
+                KnowledgeDocument.deleted_at.is_(None),
+            )
+        )
+        return result.scalar_one()

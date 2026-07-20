@@ -6,12 +6,14 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.exceptions import AuthenticationRequired
+from app.core.exceptions import AuthenticationRequired, PermissionDenied
 from app.db.session import get_db_session
 from app.models.user import User
-from app.services.feedback_service import FeedbackService
-from app.services.knowledge_service import KnowledgeService
 from app.services.chat_service import ChatService
+from app.services.feedback_service import FeedbackService
+from app.services.knowledge_base_service import KnowledgeBaseService
+from app.services.knowledge_service import KnowledgeService
+from app.services.admin_service import AdminService
 from app.services.session_service import SessionService
 from app.services.user_service import UserService
 
@@ -69,10 +71,28 @@ def get_knowledge_service(
     return KnowledgeService(session=session, settings=settings)
 
 
+def get_knowledge_base_service(
+    session: DbSession,
+    settings: AppSettings,
+) -> KnowledgeBaseService:
+    """Return the request-scoped knowledge-base management service."""
+
+    return KnowledgeBaseService(session=session, settings=settings)
+
+
 def get_feedback_service(session: DbSession) -> FeedbackService:
     """Return the request-scoped feedback service."""
 
     return FeedbackService(session=session)
+
+
+def get_admin_service(
+    session: DbSession,
+    settings: AppSettings,
+) -> AdminService:
+    """Return the request-scoped admin analytics service."""
+
+    return AdminService(session=session, settings=settings)
 
 
 async def get_current_user(
@@ -85,3 +105,13 @@ async def get_current_user(
     if not subject:
         raise AuthenticationRequired("Authentication token subject is missing.")
     return await user_service.get_active_user_by_uuid(str(subject))
+
+
+async def get_current_admin_user(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    """Resolve the current authenticated admin user."""
+
+    if current_user.role != "admin":
+        raise PermissionDenied("Administrator role is required.")
+    return current_user

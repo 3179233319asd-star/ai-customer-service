@@ -23,6 +23,7 @@ from app.api.deps import get_db_session
 from app.core.config import Settings
 from app.main import create_app
 from app.models import Base
+from app.models.user import User
 from app.services.knowledge_service import KnowledgeService
 
 TEST_JWT_SECRET = "knowledge-module-test-secret-key-with-32-bytes"
@@ -102,6 +103,34 @@ def register_user(
     return response.json()["data"]
 
 
+def register_admin_user(
+    client: TestClient,
+    email: str = "admin@example.com",
+    password: str = "StrongPass123!",
+) -> dict[str, Any]:
+    """Register a user and promote to admin role."""
+    auth_data = register_user(client, email, password)
+
+    async def promote() -> None:
+        from app.api.deps import get_db_session as gds
+        from sqlalchemy import update
+
+        override = client.app.dependency_overrides.get(gds)
+        if override is None:
+            return
+        async for session in override():
+            await session.execute(
+                update(User)
+                .where(User.uuid == auth_data["user"]["uuid"])
+                .values(role="admin"),
+            )
+            await session.commit()
+            break
+
+    asyncio.run(promote())
+    return auth_data
+
+
 def upload_document(
     client: TestClient,
     access_token: str,
@@ -172,10 +201,10 @@ def test_upload_txt_document_embeds_chunks_and_marks_document_ready(
     assert document["chunks"][0]["chunk_index"] == 0
     assert "Refund policy" in document["chunks"][0]["content"]
     assert all(
-        chunk["vector_collection"] == "test-knowledge"
-        and chunk["vector_id"].startswith("knowledge:")
-        for chunk in document["chunks"]
-    )
+            chunk["vector_collection"] == "default"
+            and chunk["vector_id"].startswith("knowledge:")
+            for chunk in document["chunks"]
+        )
 
 
 def test_upload_markdown_document_extracts_section_titles(client: TestClient) -> None:
@@ -298,14 +327,35 @@ def test_delete_document_requires_authentication(client: TestClient) -> None:
     assert body["code"] == "AUTHENTICATION_REQUIRED"
 
 
-def test_delete_owned_document_soft_deletes_and_allows_reupload(
+def test_delete_document_requires_admin_role(client: TestClient) -> None:
+    customer = register_user(client, email="delete-customer@example.com")
+    upload_response = upload_document(
+        client,
+        customer["access_token"],
+        "customer-doc.txt",
+        b"Customer uploaded this document.",
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    response = delete_document(
+        client,
+        customer["access_token"],
+        document_uuid,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "PERMISSION_DENIED"
+
+
+def test_admin_delete_soft_deletes_and_allows_reupload(
     client: TestClient,
 ) -> None:
-    auth_data = register_user(client, email="delete-owner@example.com")
+    admin = register_admin_user(client, email="delete-admin@example.com")
+    owner = register_user(client, email="delete-owner@example.com")
     content = b"Deleted content can be reuploaded by the same owner."
     upload_response = upload_document(
         client,
-        auth_data["access_token"],
+        owner["access_token"],
         "delete-me.txt",
         content,
     )
@@ -313,18 +363,18 @@ def test_delete_owned_document_soft_deletes_and_allows_reupload(
 
     delete_response = delete_document(
         client,
-        auth_data["access_token"],
+        admin["access_token"],
         document_uuid,
     )
     reupload_response = upload_document(
         client,
-        auth_data["access_token"],
+        owner["access_token"],
         "delete-me-again.txt",
         content,
     )
     repeat_delete_response = delete_document(
         client,
-        auth_data["access_token"],
+        admin["access_token"],
         document_uuid,
     )
 
@@ -340,29 +390,31 @@ def test_delete_owned_document_soft_deletes_and_allows_reupload(
     assert repeat_delete_response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"
 
 
-def test_delete_document_is_scoped_to_owner(client: TestClient) -> None:
-    owner = register_user(client, email="delete-scope-owner@example.com")
-    intruder = register_user(client, email="delete-scope-intruder@example.com")
+def test_admin_can_delete_any_users_document(client: TestClient) -> None:
+    admin = register_admin_user(client, email="admin-delete-any@example.com")
+    owner = register_user(client, email="delete-target@example.com")
     upload_response = upload_document(
         client,
         owner["access_token"],
-        "private.txt",
-        b"Private tenant knowledge.",
+        "target.txt",
+        b"Target document for admin deletion.",
     )
     document_uuid = upload_response.json()["data"]["document"]["uuid"]
 
     response = delete_document(
         client,
-        intruder["access_token"],
+        admin["access_token"],
         document_uuid,
     )
 
-    assert response.status_code == 404
-    assert response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    assert response.json()["data"]["document"]["uuid"] == document_uuid
 
 
 def test_vector_delete_failure_leaves_document_active(client: TestClient) -> None:
-    auth_data = register_user(client, email="delete-vector-failure@example.com")
+    admin = register_admin_user(client, email="admin-vector-failure@example.com")
+    owner = register_user(client, email="owner-vector-failure@example.com")
 
     from app.api.deps import get_app_settings, get_db_session, get_knowledge_service
 
@@ -382,7 +434,7 @@ def test_vector_delete_failure_leaves_document_active(client: TestClient) -> Non
     content = b"Vector deletion failure must not soft-delete this document."
     upload_response = upload_document(
         client,
-        auth_data["access_token"],
+        owner["access_token"],
         "delete-vector-failure.txt",
         content,
     )
@@ -390,12 +442,12 @@ def test_vector_delete_failure_leaves_document_active(client: TestClient) -> Non
 
     delete_response = delete_document(
         client,
-        auth_data["access_token"],
+        admin["access_token"],
         document_uuid,
     )
     duplicate_response = upload_document(
         client,
-        auth_data["access_token"],
+        owner["access_token"],
         "delete-vector-failure-again.txt",
         content,
     )
@@ -407,10 +459,11 @@ def test_vector_delete_failure_leaves_document_active(client: TestClient) -> Non
 
 
 def test_deleted_document_vectors_are_not_returned_to_chat(client: TestClient) -> None:
-    auth_data = register_user(client, email="delete-retrieval@example.com")
+    admin = register_admin_user(client, email="admin-retrieval@example.com")
+    owner = register_user(client, email="owner-retrieval@example.com")
     upload_response = upload_document(
         client,
-        auth_data["access_token"],
+        owner["access_token"],
         "obsolete-refund-policy.txt",
         (
             b"Obsolete refund policy. Customers can request a secret refund code "
@@ -420,19 +473,19 @@ def test_deleted_document_vectors_are_not_returned_to_chat(client: TestClient) -
     document_uuid = upload_response.json()["data"]["document"]["uuid"]
     delete_response = delete_document(
         client,
-        auth_data["access_token"],
+        admin["access_token"],
         document_uuid,
     )
     session_response = client.post(
         "/api/v1/sessions",
-        headers=auth_headers(auth_data["access_token"]),
+        headers=auth_headers(owner["access_token"]),
         json={"title": "Deleted knowledge check"},
     )
     session_uuid = session_response.json()["data"]["session"]["uuid"]
 
     chat_response = client.post(
         f"/api/v1/sessions/{session_uuid}/chat",
-        headers=auth_headers(auth_data["access_token"]),
+        headers=auth_headers(owner["access_token"]),
         json={"content": "What is DELETE-ME-REFUND-CODE?"},
     )
 
@@ -719,3 +772,239 @@ def test_vector_store_failure_marks_document_failed_and_returns_service_unavaila
     assert document["status"] == "failed"
     assert document["chunk_count"] >= 1
     assert "vector" in document["error_message"].lower()
+
+
+# ---------------------------------------------------------------------------
+# Document list
+# ---------------------------------------------------------------------------
+
+
+def test_list_documents_requires_authentication(client: TestClient) -> None:
+    response = client.get("/api/v1/knowledge/documents")
+
+    assert response.status_code == 401
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "AUTHENTICATION_REQUIRED"
+
+
+def test_list_documents_returns_user_only_documents(client: TestClient) -> None:
+    owner = register_user(client, email="list-owner@example.com")
+    other = register_user(client, email="list-other@example.com")
+    upload_document(client, owner["access_token"], "owner-faq.txt", b"Owner FAQ content.")
+    upload_document(client, other["access_token"], "other-faq.txt", b"Other FAQ content.")
+
+    response = client.get(
+        "/api/v1/knowledge/documents",
+        headers=auth_headers(owner["access_token"]),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    documents = body["data"]["documents"]
+    filenames = {doc["original_filename"] for doc in documents}
+    assert "owner-faq.txt" in filenames
+    assert "other-faq.txt" not in filenames
+
+
+def test_list_documents_supports_pagination(client: TestClient) -> None:
+    auth_data = register_user(client, email="list-pagination@example.com")
+    for i in range(5):
+        upload_document(
+            client,
+            auth_data["access_token"],
+            f"doc-{i}.txt",
+            f"Document number {i} content.".encode("utf-8"),
+        )
+
+    first_page = client.get(
+        "/api/v1/knowledge/documents?offset=0&limit=2",
+        headers=auth_headers(auth_data["access_token"]),
+    )
+    second_page = client.get(
+        "/api/v1/knowledge/documents?offset=2&limit=2",
+        headers=auth_headers(auth_data["access_token"]),
+    )
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert first_page.json()["data"]["total"] == 5
+    assert len(first_page.json()["data"]["documents"]) == 2
+    assert len(second_page.json()["data"]["documents"]) == 2
+    first_uuids = {doc["uuid"] for doc in first_page.json()["data"]["documents"]}
+    second_uuids = {doc["uuid"] for doc in second_page.json()["data"]["documents"]}
+    assert first_uuids.isdisjoint(second_uuids)
+
+
+def test_list_documents_excludes_deleted(client: TestClient) -> None:
+    admin = register_admin_user(client, email="admin-list-deleted@example.com")
+    owner = register_user(client, email="list-deleted@example.com")
+    upload_response = upload_document(
+        client,
+        owner["access_token"],
+        "keep.txt",
+        b"Kept document.",
+    )
+    delete_response = upload_document(
+        client,
+        owner["access_token"],
+        "remove.txt",
+        b"Removed document.",
+    )
+    delete_uuid = delete_response.json()["data"]["document"]["uuid"]
+    delete_document(client, admin["access_token"], delete_uuid)
+
+    list_response = client.get(
+        "/api/v1/knowledge/documents",
+        headers=auth_headers(owner["access_token"]),
+    )
+
+    assert list_response.status_code == 200
+    documents = list_response.json()["data"]["documents"]
+    uuids = {doc["uuid"] for doc in documents}
+    assert upload_response.json()["data"]["document"]["uuid"] in uuids
+    assert delete_uuid not in uuids
+
+
+# ---------------------------------------------------------------------------
+# Document detail
+# ---------------------------------------------------------------------------
+
+
+def test_get_document_requires_authentication(client: TestClient) -> None:
+    response = client.get("/api/v1/knowledge/documents/nonexistent-uuid")
+
+    assert response.status_code == 401
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "AUTHENTICATION_REQUIRED"
+
+
+def test_get_document_returns_detail_with_chunks(client: TestClient) -> None:
+    auth_data = register_user(client, email="detail-owner@example.com")
+    content = b"Shipping policy. Free shipping on orders over $50. Delivered in 3-5 business days."
+    upload_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "shipping.txt",
+        content,
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    detail_response = client.get(
+        f"/api/v1/knowledge/documents/{document_uuid}",
+        headers=auth_headers(auth_data["access_token"]),
+    )
+
+    assert detail_response.status_code == 200
+    body = detail_response.json()
+    assert body["success"] is True
+    document = body["data"]["document"]
+    assert document["uuid"] == document_uuid
+    assert document["original_filename"] == "shipping.txt"
+    assert document["status"] == "ready"
+    assert len(document["chunks"]) == document["chunk_count"]
+    assert document["chunks"][0]["content"]
+
+
+def test_get_document_cross_user_returns_404(client: TestClient) -> None:
+    owner = register_user(client, email="detail-owner@example.com")
+    intruder = register_user(client, email="detail-intruder@example.com")
+    upload_response = upload_document(
+        client,
+        owner["access_token"],
+        "private.txt",
+        b"Private content.",
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    response = client.get(
+        f"/api/v1/knowledge/documents/{document_uuid}",
+        headers=auth_headers(intruder["access_token"]),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"
+
+
+def test_get_document_deleted_returns_404(client: TestClient) -> None:
+    admin = register_admin_user(client, email="admin-detail-deleted@example.com")
+    owner = register_user(client, email="detail-deleted@example.com")
+    upload_response = upload_document(
+        client,
+        owner["access_token"],
+        "todelete.txt",
+        b"Will be deleted.",
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+    delete_document(client, admin["access_token"], document_uuid)
+
+    response = client.get(
+        f"/api/v1/knowledge/documents/{document_uuid}",
+        headers=auth_headers(owner["access_token"]),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"
+
+
+# ---------------------------------------------------------------------------
+# Document status
+# ---------------------------------------------------------------------------
+
+
+def test_get_document_status_requires_authentication(client: TestClient) -> None:
+    response = client.get("/api/v1/knowledge/documents/nonexistent-uuid/status")
+
+    assert response.status_code == 401
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "AUTHENTICATION_REQUIRED"
+
+
+def test_get_document_status_returns_lightweight_payload(client: TestClient) -> None:
+    auth_data = register_user(client, email="status-owner@example.com")
+    upload_response = upload_document(
+        client,
+        auth_data["access_token"],
+        "status-check.txt",
+        b"Status check content.",
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    status_response = client.get(
+        f"/api/v1/knowledge/documents/{document_uuid}/status",
+        headers=auth_headers(auth_data["access_token"]),
+    )
+
+    assert status_response.status_code == 200
+    body = status_response.json()
+    assert body["success"] is True
+    status_data = body["data"]
+    assert status_data["uuid"] == document_uuid
+    assert status_data["status"] == "ready"
+    assert status_data["chunk_count"] >= 1
+    assert status_data["processed_at"] is not None
+    assert "chunks" not in status_data
+    assert "original_filename" not in status_data
+
+
+def test_get_document_status_cross_user_returns_404(client: TestClient) -> None:
+    owner = register_user(client, email="status-owner@example.com")
+    intruder = register_user(client, email="status-intruder@example.com")
+    upload_response = upload_document(
+        client,
+        owner["access_token"],
+        "status-private.txt",
+        b"Private status.",
+    )
+    document_uuid = upload_response.json()["data"]["document"]["uuid"]
+
+    response = client.get(
+        f"/api/v1/knowledge/documents/{document_uuid}/status",
+        headers=auth_headers(intruder["access_token"]),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "KNOWLEDGE_DOCUMENT_NOT_FOUND"

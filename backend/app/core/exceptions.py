@@ -198,6 +198,17 @@ class KnowledgeDocumentNotFound(AppException):
         )
 
 
+class KnowledgeBaseNotFound(AppException):
+    """Raised when a knowledge base is missing or not owned by the user."""
+
+    def __init__(self, message: str = "Knowledge base was not found.") -> None:
+        super().__init__(
+            code="KNOWLEDGE_BASE_NOT_FOUND",
+            message=message,
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+
 class KnowledgeParseFailed(AppException):
     """Raised when a knowledge document cannot be parsed into text."""
 

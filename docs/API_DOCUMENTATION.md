@@ -416,7 +416,7 @@ Errors:
 
 - `404 SESSION_NOT_FOUND`: session does not exist, is deleted, or belongs to another user.
 - `429 DAILY_LIMIT_EXCEEDED`: authenticated user has reached `DAILY_QUESTION_LIMIT`.
-- `422 VALIDATION_ERROR`: `content` is blank, missing, or longer than 20000 characters.
+- `422 VALIDATION_ERROR`: `content` is blank, missing, or longer than configured `MAX_QUESTION_LENGTH` characters. The default assignment limit is 500 characters.
 - `503 SERVICE_UNAVAILABLE`: retrieval, embedding, vector store, LLM, or database persistence failed.
 
 ### POST `/api/v1/sessions/{session_uuid}/chat/stream`
@@ -476,7 +476,7 @@ Errors:
 - `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token before streaming starts.
 - `404 SESSION_NOT_FOUND`: session does not exist, is deleted, or belongs to another user.
 - `429 DAILY_LIMIT_EXCEEDED`: authenticated user has reached `DAILY_QUESTION_LIMIT`.
-- `422 VALIDATION_ERROR`: `content` is blank, missing, or longer than 20000 characters.
+- `422 VALIDATION_ERROR`: `content` is blank, missing, or longer than configured `MAX_QUESTION_LENGTH` characters. The default assignment limit is 500 characters.
 - `503 SERVICE_UNAVAILABLE`: retrieval, embedding, vector store, LLM streaming, timeout, disconnect, or database persistence failed.
 
 ## Feedback
@@ -623,7 +623,9 @@ Errors:
 
 ### DELETE `/api/v1/knowledge/documents/{document_uuid}`
 
-Deletes an owned knowledge-base document from active retrieval.
+Deletes a knowledge-base document from active retrieval. Requires administrator role.
+
+Authorization: `Bearer <admin_token>` (user must have `role: "admin"`).
 
 Success response: `200 OK`
 
@@ -661,8 +663,137 @@ Deletion semantics:
 Errors:
 
 - `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist, is already deleted, or belongs to another user.
+- `403 PERMISSION_DENIED`: user does not have administrator role.
+- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist or is already deleted.
 - `503 SERVICE_UNAVAILABLE`: vector cleanup or database persistence failed.
+
+### GET `/api/v1/knowledge/documents`
+
+Lists knowledge documents owned by the current user, ordered newest first.
+
+Optional query:
+
+- `offset`: integer >= 0; defaults to 0.
+- `limit`: integer 1-100; defaults to 20.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Knowledge documents retrieved.",
+  "data": {
+    "documents": [
+      {
+        "uuid": "document-uuid",
+        "original_filename": "refund-policy.txt",
+        "file_type": "txt",
+        "mime_type": "text/plain",
+        "file_size_bytes": 512,
+        "status": "ready",
+        "chunk_count": 3,
+        "error_message": null,
+        "created_at": "2026-07-17T14:20:00",
+        "updated_at": "2026-07-17T14:20:00",
+        "processed_at": "2026-07-17T14:20:00"
+      }
+    ],
+    "total": 1,
+    "limit": 20,
+    "offset": 0
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+- List payloads omit chunk details, `stored_filename`, `storage_path`, `content_hash`, and `parser_version`.
+- Deleted documents are excluded from the list.
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+
+### GET `/api/v1/knowledge/documents/{document_uuid}`
+
+Returns a single knowledge document with full detail including its chunks, owner-only.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Knowledge document retrieved.",
+  "data": {
+    "document": {
+      "uuid": "document-uuid",
+      "original_filename": "refund-policy.txt",
+      "stored_filename": "generated-name.txt",
+      "file_type": "txt",
+      "mime_type": "text/plain",
+      "storage_path": "backend/storage/uploads/generated-name.txt",
+      "file_size_bytes": 512,
+      "content_hash": "sha256-hex",
+      "status": "ready",
+      "chunk_count": 3,
+      "parser_version": "manual-parser-v1",
+      "error_message": null,
+      "created_at": "2026-07-17T14:20:00",
+      "updated_at": "2026-07-17T14:20:00",
+      "processed_at": "2026-07-17T14:20:00",
+      "chunks": [
+        {
+          "uuid": "chunk-uuid",
+          "chunk_index": 0,
+          "content": "Refund policy...",
+          "content_hash": "sha256-hex",
+          "token_count": 42,
+          "page_number": null,
+          "section_title": null,
+          "vector_collection": "customer_service_knowledge",
+          "vector_id": "knowledge:document-uuid:chunk-uuid",
+          "created_at": "2026-07-17T14:20:00"
+        }
+      ]
+    }
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist, is deleted, or belongs to another user.
+
+### GET `/api/v1/knowledge/documents/{document_uuid}/status`
+
+Returns a lightweight processing status for an owned document. Does not include chunk details or full document metadata.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Knowledge document status retrieved.",
+  "data": {
+    "uuid": "document-uuid",
+    "status": "ready",
+    "chunk_count": 3,
+    "error_message": null,
+    "created_at": "2026-07-17T14:20:00",
+    "processed_at": "2026-07-17T14:20:00"
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist, is deleted, or belongs to another user.
 
 ## Health
 
@@ -692,7 +823,190 @@ Example response:
 }
 ```
 
+## Admin
+
+All admin endpoints require `Authorization: Bearer <admin_token>` where the authenticated user must have `role: "admin"`. Non-admin users receive `403 PERMISSION_DENIED`.
+
+### GET `/api/v1/admin/sessions`
+
+Lists all non-deleted sessions with owner information, ordered by latest activity.
+
+Optional query:
+
+- `offset`: integer >= 0; defaults to 0.
+- `limit`: integer 1-100; defaults to 20.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Admin sessions retrieved.",
+  "data": {
+    "sessions": [
+      {
+        "uuid": "session-uuid",
+        "title": "Billing question",
+        "channel": "web",
+        "status": "active",
+        "message_count": 2,
+        "owner": {
+          "uuid": "user-uuid",
+          "email": "customer@example.com",
+          "full_name": "Ada Customer"
+        },
+        "last_message_at": "2026-07-17T16:20:00",
+        "created_at": "2026-07-17T13:55:00",
+        "updated_at": "2026-07-17T16:20:00"
+      }
+    ],
+    "total": 1,
+    "limit": 20,
+    "offset": 0
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `403 PERMISSION_DENIED`: user does not have administrator role.
+
+### GET `/api/v1/admin/sessions/{session_uuid}`
+
+Returns session detail with all messages for admin audit.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Admin session detail retrieved.",
+  "data": {
+    "session": {
+      "uuid": "session-uuid",
+      "title": "Billing question",
+      "channel": "web",
+      "status": "active",
+      "message_count": 2,
+      "owner": {
+        "uuid": "user-uuid",
+        "email": "customer@example.com",
+        "full_name": "Ada Customer"
+      }
+    },
+    "messages": [
+      {
+        "uuid": "message-uuid",
+        "role": "user",
+        "content": "Can I get a refund?",
+        "user_email": "customer@example.com",
+        "model_name": null,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "finish_reason": null,
+        "created_at": "2026-07-17T16:20:00"
+      },
+      {
+        "uuid": "assistant-uuid",
+        "role": "assistant",
+        "content": "Refunds are available within 30 days.",
+        "user_email": null,
+        "model_name": "qwen-plus",
+        "prompt_tokens": 1200,
+        "completion_tokens": 80,
+        "finish_reason": "stop",
+        "created_at": "2026-07-17T16:20:02"
+      }
+    ]
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `403 PERMISSION_DENIED`: user does not have administrator role.
+- `404 SESSION_NOT_FOUND`: session does not exist or is deleted.
+
+### GET `/api/v1/admin/feedback/stats`
+
+Returns aggregate feedback statistics across all users.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Feedback statistics retrieved.",
+  "data": {
+    "total": 42,
+    "average_rating": 4.2,
+    "rating_distribution": {
+      "1": 2,
+      "2": 1,
+      "3": 5,
+      "4": 10,
+      "5": 24
+    },
+    "category_counts": {
+      "helpful": 30,
+      "not_helpful": 3,
+      "incorrect": 4,
+      "other": 5
+    }
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `403 PERMISSION_DENIED`: user does not have administrator role.
+
+### GET `/api/v1/admin/usage`
+
+Returns aggregate daily usage metrics across all users.
+
+Optional query:
+
+- `from_date`: ISO date filter (inclusive); defaults to all dates.
+- `to_date`: ISO date filter (inclusive); defaults to all dates.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Usage statistics retrieved.",
+  "data": {
+    "unique_users": 15,
+    "message_count": 320,
+    "assistant_message_count": 160,
+    "upload_count": 12,
+    "retrieval_count": 158,
+    "prompt_tokens": 450000,
+    "completion_tokens": 82000,
+    "embedding_tokens": 24000,
+    "llm_request_count": 160,
+    "llm_error_count": 3
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+Errors:
+
+- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `403 PERMISSION_DENIED`: user does not have administrator role.
+
 ## Planned API Groups
 
-- Knowledge: list, detail, and status endpoints.
-- Admin: conversation audit, feedback statistics, daily question metrics.
+- Knowledge: document reindexing and batch operations.
