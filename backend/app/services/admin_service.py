@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import csv
+import io
+
 from dataclasses import dataclass
 from datetime import date
 
@@ -16,6 +19,8 @@ from app.repositories.feedback_repository import FeedbackRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.session_repository import SessionRepository
 from app.schemas.admin import (
+    AdminDailyUsagePoint,
+    AdminDailyUsageResponse,
     AdminFeedbackStatsResponse,
     AdminSessionDetailPayload,
     AdminSessionListPayload,
@@ -64,6 +69,11 @@ class AdminService:
         *,
         limit: int,
         offset: int,
+        q: str | None = None,
+        status: str | None = None,
+        min_rating: int | None = None,
+        sort: str = "last_message_at",
+        order: str = "desc",
     ) -> AdminSessionListPayload:
         """Return paginated sessions with owner info for admin audit."""
 
@@ -71,14 +81,24 @@ class AdminService:
             rows, total = await self.sessions.list_all(
                 limit=limit,
                 offset=offset,
+                q=q,
+                status=status,
+                min_rating=min_rating,
+                sort=sort,
+                order=order,
             )
             session_ids = [conv.id for conv, _ in rows]
             counts = await self.messages.count_by_sessions(session_ids=session_ids)
+            feedback_map = await self.feedback.get_by_sessions(session_ids=session_ids)
             sessions = [
                 AdminSessionSummary.from_session(
                     conversation=conv,
                     user=owner,
                     message_count=counts.get(conv.id, 0),
+                    feedback_count=feedback_map.get(conv.id, {}).get("feedback_count", 0),
+                    average_rating=feedback_map.get(conv.id, {}).get("average_rating"),
+                    helpful_count=feedback_map.get(conv.id, {}).get("cat_helpful", 0),
+                    not_helpful_count=feedback_map.get(conv.id, {}).get("cat_not_helpful", 0),
                 )
                 for conv, owner in rows
             ]
@@ -169,3 +189,64 @@ class AdminService:
             )
         except SQLAlchemyError as exc:
             raise ServiceUnavailable("Unable to load usage statistics.") from exc
+
+    async def get_daily_breakdown(
+        self,
+        *,
+        from_date: date | None = None,
+        to_date: date | None = None,
+    ) -> AdminDailyUsageResponse:
+        """Return usage grouped by date for chart rendering."""
+
+        try:
+            daily = await self.daily_usage.get_daily_breakdown(
+                from_date=from_date,
+                to_date=to_date,
+            )
+            return AdminDailyUsageResponse(
+                daily=[AdminDailyUsagePoint(**point) for point in daily],
+            )
+        except SQLAlchemyError as exc:
+            raise ServiceUnavailable("Unable to load daily breakdown.") from exc
+
+    async def export_sessions_csv(self) -> str:
+        """Export all sessions with messages as a CSV string."""
+
+        try:
+            rows = await self.sessions.list_all_for_export()
+        except SQLAlchemyError as exc:
+            raise ServiceUnavailable("Unable to export sessions.") from exc
+
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        # UTF-8 BOM for Excel compatibility
+        output.write('\ufeff')
+
+        writer.writerow([
+            "会话UUID", "会话标题", "用户名称", "用户邮箱",
+            "会话状态", "消息角色", "消息内容",
+            "模型名称", "Prompt Tokens", "Completion Tokens",
+            "反馈评分", "反馈分类", "反馈评价",
+            "消息时间", "会话创建时间",
+        ])
+
+        for conv, user, msg, fb in rows:
+            writer.writerow([
+                conv.uuid,
+                conv.title or "",
+                user.full_name or "",
+                user.email,
+                conv.status,
+                msg.role,
+                msg.content,
+                msg.model_name or "",
+                msg.prompt_tokens,
+                msg.completion_tokens,
+                fb.rating if fb else "",
+                fb.category if fb else "",
+                fb.comment or "" if fb else "",
+                msg.created_at.isoformat() if msg.created_at else "",
+                conv.created_at.isoformat() if conv.created_at else "",
+            ])
+
+        return output.getvalue()

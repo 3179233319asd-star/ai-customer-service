@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Mail, Lock, User, Loader, Sparkles, ChevronRight } from 'lucide-vue-next'
 import { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
@@ -16,10 +17,6 @@ const password = ref('')
 const fullName = ref('')
 const isSubmitting = ref(false)
 const validationError = ref<string | null>(null)
-
-const emailId = 'register-email'
-const passwordId = 'register-password'
-const fullNameId = 'register-full-name'
 
 const canSubmit = computed(() => !isSubmitting.value)
 
@@ -47,7 +44,6 @@ function validate(): boolean {
 
 async function submitRegister(): Promise<void> {
   if (isSubmitting.value || !validate()) return
-
   isSubmitting.value = true
   try {
     await authStore.register({
@@ -70,261 +66,351 @@ async function submitRegister(): Promise<void> {
 </script>
 
 <template>
-  <main class="register-page">
-    <ParticlesBg color="#0b7285" :quantity="44" />
-    <section class="auth-shell">
-      <div class="brand-panel">
-        <p class="eyebrow">知识驱动的客服系统</p>
-        <h1>创建工作台账号</h1>
-        <p class="brand-copy">
-          注册后即可开始管理知识文档，并使用带引用的 AI 客服会话。
+  <main class="auth-page">
+    <ParticlesBg color="#6366f1" :quantity="40" />
+
+    <!-- Brand Side -->
+    <aside class="brand-side">
+      <div class="brand-content">
+        <div class="brand-logo">
+          <Sparkles :size="36" aria-hidden="true" />
+        </div>
+        <h1>智能客服系统</h1>
+        <p class="brand-desc">
+          基于大语言模型的企业级 AI 客服平台，<br>
+          注册即享智能知识检索与 RAG 问答体验。
         </p>
-        <div class="trust-strip" aria-label="核心能力">
-          <span>知识上传</span>
-          <span>SSE 流式响应</span>
-          <span>用量统计</span>
+        <div class="brand-features">
+          <span class="feature-tag">RAG 检索增强</span>
+          <span class="feature-tag">流式对话</span>
+          <span class="feature-tag">知识库管理</span>
+          <span class="feature-tag">智能意图识别</span>
         </div>
       </div>
+    </aside>
 
-      <form
-        class="register-panel"
-        novalidate
-        @submit.prevent="submitRegister"
-      >
-        <div class="form-head">
-          <h2>注册账号</h2>
-          <p>填写邮箱和密码，显示名称可稍后再补充。</p>
+    <!-- Form Side -->
+    <section class="form-side">
+      <div class="form-wrapper">
+        <div class="form-header">
+          <h2>创建账号</h2>
+          <p>注册后即可开始使用智能客服</p>
         </div>
 
-        <p
-          v-if="validationError"
-          class="form-alert"
-          role="alert"
+        <form
+          class="auth-form"
+          novalidate
+          @submit.prevent="submitRegister"
         >
-          {{ validationError }}
-        </p>
+          <p
+            v-if="validationError"
+            class="form-alert"
+            role="alert"
+          >
+            {{ validationError }}
+          </p>
 
-        <label :for="emailId">邮箱</label>
-        <input
-          :id="emailId"
-          v-model="email"
-          type="email"
-          autocomplete="email"
-          placeholder="agent@example.com"
-          :disabled="isSubmitting"
-          required
-        >
+          <div class="input-group">
+            <User :size="18" class="input-icon" aria-hidden="true" />
+            <input
+              id="register-full-name"
+              v-model="fullName"
+              type="text"
+              autocomplete="name"
+              placeholder="显示名称（选填）"
+              maxlength="128"
+              :disabled="isSubmitting"
+            >
+          </div>
 
-        <label :for="fullNameId">显示名称（选填）</label>
-        <input
-          :id="fullNameId"
-          v-model="fullName"
-          type="text"
-          autocomplete="name"
-          placeholder="例如：客服一组"
-          maxlength="128"
-          :disabled="isSubmitting"
-        >
+          <div class="input-group">
+            <Mail :size="18" class="input-icon" aria-hidden="true" />
+            <input
+              id="register-email"
+              v-model="email"
+              type="email"
+              autocomplete="email"
+              placeholder="请输入邮箱"
+              :disabled="isSubmitting"
+              required
+            >
+          </div>
 
-        <label :for="passwordId">密码</label>
-        <input
-          :id="passwordId"
-          v-model="password"
-          type="password"
-          autocomplete="new-password"
-          placeholder="至少 8 位字符"
-          minlength="8"
-          maxlength="128"
-          :disabled="isSubmitting"
-          required
-        >
+          <div class="input-group">
+            <Lock :size="18" class="input-icon" aria-hidden="true" />
+            <input
+              id="register-password"
+              v-model="password"
+              type="password"
+              autocomplete="new-password"
+              placeholder="请输入密码（至少8位）"
+              minlength="8"
+              maxlength="128"
+              :disabled="isSubmitting"
+              required
+            >
+          </div>
 
-        <button
-          type="submit"
-          :disabled="!canSubmit"
-        >
-          {{ isSubmitting ? '正在注册...' : '创建账号' }}
-        </button>
+          <button
+            type="submit"
+            class="submit-btn"
+            :disabled="!canSubmit"
+          >
+            <Loader v-if="isSubmitting" :size="18" class="spin" aria-hidden="true" />
+            <span>{{ isSubmitting ? '注册中...' : '注册' }}</span>
+            <ChevronRight v-if="!isSubmitting" :size="18" aria-hidden="true" />
+          </button>
 
-        <p class="switch-link">
-          已有账号？
-          <RouterLink to="/login">
-            去登录
-          </RouterLink>
-        </p>
-      </form>
+          <p class="switch-link">
+            已有账号？
+            <RouterLink to="/login">去登录</RouterLink>
+          </p>
+        </form>
+      </div>
     </section>
   </main>
 </template>
 
 <style scoped>
-.register-page {
+.auth-page {
   display: grid;
+  grid-template-columns: 1fr 1fr;
   min-height: 100dvh;
-  padding: var(--space-4);
-  place-items: center;
-  background:
-    radial-gradient(circle at 10% 20%, rgb(8 126 139 / 10%), transparent 28rem),
-    var(--color-canvas);
+  overflow: hidden;
 }
 
-.auth-shell {
+/* ── Brand Side ── */
+.brand-side {
+  display: grid;
+  place-items: center;
+  padding: var(--space-8);
+  background: linear-gradient(160deg, #0f172a 0%, #1e1b4b 50%, #172554 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+.brand-side::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 60% at 30% 20%, rgb(99 102 241 / 12%), transparent),
+    radial-gradient(ellipse 60% 80% at 80% 70%, rgb(139 92 246 / 8%), transparent);
+}
+
+.brand-content {
   position: relative;
   z-index: 1;
+  max-width: 420px;
+}
+
+.brand-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 420px);
-  width: min(100%, 920px);
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  box-shadow: 0 24px 80px rgb(15 23 42 / 10%);
+  place-items: center;
+  color: #fff;
+  margin-bottom: var(--space-6);
+  box-shadow: 0 8px 32px rgb(99 102 241 / 35%);
 }
 
-.brand-panel {
-  display: grid;
-  align-content: center;
-  gap: var(--space-4);
-  min-height: 560px;
-  padding: var(--space-8);
-  background:
-    linear-gradient(135deg, rgb(8 126 139 / 12%), transparent 42%),
-    #10242b;
-  color: white;
+.brand-content h1 {
+  margin: 0 0 var(--space-3);
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -0.5px;
 }
 
-.eyebrow,
-.brand-copy,
-.form-head p,
-.switch-link {
-  margin: 0;
-}
-
-.eyebrow {
-  color: #8edce6;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.brand-panel h1 {
-  max-width: 10ch;
-  margin: 0;
-  font-size: clamp(2.1rem, 5vw, 3.4rem);
-  line-height: 1.02;
-}
-
-.brand-copy {
-  max-width: 25rem;
-  color: rgb(255 255 255 / 78%);
+.brand-desc {
+  margin: 0 0 var(--space-6);
+  color: rgb(148 163 184);
+  font-size: 0.9375rem;
   line-height: 1.7;
 }
 
-.trust-strip {
+.brand-features {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-top: var(--space-4);
 }
 
-.trust-strip span {
-  padding: 6px 10px;
-  border: 1px solid rgb(255 255 255 / 18%);
-  border-radius: var(--radius-sm);
-  color: rgb(255 255 255 / 82%);
+.feature-tag {
+  padding: 5px 14px;
+  border: 1px solid rgb(51 65 85);
+  border-radius: 20px;
   font-size: 0.8rem;
+  color: rgb(203 213 225);
+  background: rgb(30 41 59 / 60%);
+  backdrop-filter: blur(4px);
 }
 
-.register-panel {
+/* ── Form Side ── */
+.form-side {
   display: grid;
-  gap: var(--space-3);
-  align-content: center;
-  padding: var(--space-8);
-  background: var(--color-surface);
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--color-canvas);
+  position: relative;
+  z-index: 1;
 }
 
-.form-head {
-  display: grid;
-  gap: var(--space-1);
-  margin-bottom: var(--space-2);
+.form-wrapper {
+  width: min(100%, 400px);
 }
 
-h2 {
+.form-header {
+  margin-bottom: var(--space-6);
+}
+
+.form-header h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.form-header p {
   margin: 0;
-  font-size: 1.35rem;
-}
-
-.form-head p {
   color: var(--color-text-muted);
   font-size: 0.9rem;
 }
 
-label {
-  font-weight: 600;
-}
-
-input {
-  min-height: 44px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font: inherit;
-}
-
-button {
-  min-height: 44px;
-  margin-top: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--color-action);
-  color: white;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-button:disabled,
-input:disabled {
-  cursor: not-allowed;
-  opacity: 0.68;
+.auth-form {
+  display: grid;
+  gap: var(--space-4);
 }
 
 .form-alert {
-  margin: 0 0 var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--color-danger) 25%, transparent);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 30%, transparent);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-danger) 8%, transparent);
   color: var(--color-danger);
+  font-size: 0.875rem;
+}
+
+.input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-icon {
+  position: absolute;
+  left: 13px;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.input-group input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-4) 0 42px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.9375rem;
+  transition: border-color 150ms, box-shadow 150ms;
+}
+
+.input-group input:focus {
+  outline: none;
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgb(99 102 241 / 15%);
+}
+
+.input-group input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 150ms, transform 100ms;
+}
+
+.submit-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.submit-btn:not(:disabled):hover {
+  opacity: 0.92;
+}
+
+.submit-btn:not(:disabled):active {
+  transform: scale(0.98);
 }
 
 .switch-link {
-  margin: var(--space-2) 0 0;
+  margin: 0;
   text-align: center;
   font-size: 0.875rem;
   color: var(--color-text-muted);
 }
 
 .switch-link a {
-  color: var(--color-action);
+  color: #6366f1;
+  font-weight: 600;
+  text-decoration: none;
 }
 
-@media (max-width: 760px) {
-  .auth-shell {
+.switch-link a:hover {
+  text-decoration: underline;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Responsive ── */
+@media (max-width: 767px) {
+  .auth-page {
     grid-template-columns: 1fr;
   }
 
-  .brand-panel {
+  .brand-side {
+    padding: var(--space-6);
     min-height: auto;
-    padding: var(--space-6);
   }
 
-  .brand-panel h1 {
-    max-width: none;
-    font-size: 2rem;
+  .brand-logo {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    margin-bottom: var(--space-3);
   }
 
-  .register-panel {
-    padding: var(--space-6);
+  .brand-content h1 {
+    font-size: 1.25rem;
+  }
+
+  .brand-desc {
+    font-size: 0.85rem;
+  }
+
+  .form-side {
+    padding: var(--space-4);
   }
 }
 </style>

@@ -1,41 +1,48 @@
-# RAG Flow
+# RAG 链路速查
 
-## Implemented Ingestion Flow
+> 完整架构设计和设计决策讨论见 `docs/AI_ARCHITECTURE.md`
 
-Uploaded document -> authenticate user -> validate extension and size -> calculate SHA-256 hash -> reject duplicate active content for the same user -> store file locally -> create `knowledge_documents` row -> parse txt/md/pdf -> chunk text -> store `knowledge_chunks` rows -> mark document `parsed` -> batch embedding -> vector DB upsert -> update chunk vector ids -> mark document `ready`.
+## 文档摄入速览
 
-Embedding uses an explicit provider boundary. Production defaults to an OpenAI-compatible `/embeddings` client; tests and offline development can use the deterministic provider. Vector indexing uses a vector-store boundary with Chroma for production and an in-memory adapter for tests.
+```
+上传文件 → 校验(扩展名/大小/SHA256去重) → 本地存储
+→ DocumentParser 提取文本 → TextChunker 重叠切分(800+120)
+→ 写入 knowledge_chunks → 批量 Embedding → Chroma 写入
+→ 更新 vector_id → 标记 ready
+```
 
-Parser failures mark the document `failed` with an `error_message` and no chunks. Embedding or vector-store failures mark the document `failed` while retaining parsed chunks for auditability. Database failures roll back the transaction.
+## 知识检索速览
 
-## Implemented Retrieval Foundation
+```
+用户问题 → 向量化 → Chroma 相似搜索 → 相似度阈值过滤(≥0.35)
+→ MySQL 回查(用户+文档状态校验) → Top-K(5)排序 → 返回 RetrievalItem[]
+```
 
-Question -> normalize input -> embed query -> vector-store search -> apply similarity threshold -> revalidate chunk ownership and ready document status in MySQL -> rank top-k chunks -> build citation metadata -> return retrieval snapshot.
+## 非流式问答速览
 
-The retriever returns internal `RetrievalItem` records with chunk content, score, rank, token count, and citation metadata. The snapshot records query text, top-k, threshold, candidate count, returned count, embedding model, and vector collection for future message audit fields.
+```
+POST /chat → 配额检查 → 写用户消息
+→ 检索 → 构建Prompt → LLM生成
+→ 写助手消息(含citations/token/retrieval_snapshot)
+→ 更新会话时间 → 提交事务 → 返回JSON
+```
 
-Deleted knowledge documents are excluded at both layers: the delete service removes vector records from the vector store, and the SQL hydration step filters out soft-deleted documents and chunks. If vector deletion fails, the document remains active and the API returns `SERVICE_UNAVAILABLE`.
+## SSE 流式问答速览
 
-## Implemented Answer Orchestration Foundation
+```
+POST /chat/stream → 配额检查 → 写用户消息
+→ 检索 → 构建Prompt
+→ SSE: metadata{citations} → delta{content} ×N → done{usage}
+→ 中途失败：回滚事务
+```
 
-Question -> load recent conversation history -> build structured prompt sections with empty-retrieval fallback, overflow markers, contradiction guidance, and token limits -> call LLM client -> return answer text or streaming deltas, citations, and retrieval snapshot.
+## 关键配置参数
 
-Prompt assembly keeps system instructions, business instructions, retrieved context, recent history, and user input separate. `RagAnswerService` exposes both complete-answer and streaming-answer orchestration; `ChatService` owns persistence.
-
-## Implemented Non-Streaming Chat Persistence
-
-Session chat request -> validate ownership -> check daily question limit -> load history before the new question -> persist user message -> run RAG answer orchestration -> persist assistant message with citations, token usage, finish reason, and retrieval snapshot -> update session `last_message_at` -> increment daily usage counters -> commit once.
-
-The chat service rolls back the transaction if answer generation or persistence fails, preventing isolated unanswered user messages.
-
-## Implemented SSE Chat Streaming
-
-Session streaming chat request -> validate ownership -> check daily question limit -> load history before the new question -> persist user message -> retrieve knowledge -> build structured prompt -> emit `metadata` with citations and retrieval snapshot -> stream LLM `delta` chunks -> aggregate assistant text -> persist assistant message with token usage, finish reason, citations, and retrieval snapshot -> update session `last_message_at` -> increment daily usage counters -> commit once -> emit `done`.
-
-The streaming path uses `LLMClient.stream` and the same RAG retrieval/prompt pipeline as non-streaming answers. Timeout, cancellation, disconnect, retrieval failure, embedding failure, vector-store failure, LLM streaming failure, and database persistence failure roll back the transaction.
-
-## Answer Flow
-
-Question -> validate -> retrieve related chunks -> build structured prompt -> stream LLM answer -> emit citations -> persist message history.
-
-Both non-streaming and streaming persistence paths are implemented.
+| 参数 | 值 | 说明 |
+|------|-----|------|
+| `RAG_TOP_K` | 5 | 返回最相关片段数 |
+| `RAG_SIMILARITY_THRESHOLD` | 0.35 | 最低相似度阈值 |
+| `RAG_MAX_CONTEXT_TOKENS` | 6000 | 检索上下文 token 上限 |
+| `RAG_HISTORY_TURNS` | 6 | 携带最近对话轮数 |
+| `RAG_CHUNK_SIZE` | 800 | 文本切分块大小 |
+| `RAG_CHUNK_OVERLAP` | 120 | 块间重叠字符数 |

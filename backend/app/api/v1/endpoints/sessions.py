@@ -319,3 +319,30 @@ async def archive_session(
         message="Session deleted.",
         trace_id=getattr(request.state, "trace_id", None),
     )
+
+
+@router.put("/{session_uuid}", response_model=ApiResponse[SessionPayload])
+async def update_session(
+    session_uuid: str,
+    payload: CreateSessionRequest,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session_service: Annotated[SessionService, Depends(get_session_service)],
+) -> ApiResponse[SessionPayload]:
+    """Update the title of an owned conversation session."""
+
+    conversation = await session_service.update_title(
+        user=current_user,
+        session_uuid=session_uuid,
+        title=payload.title or "",
+    )
+    return ApiResponse.success_response(
+        message="Session updated.",
+        trace_id=getattr(request.state, "trace_id", None),
+        data=SessionPayload(
+            session=SessionSummary.from_session(
+                conversation=conversation,
+                message_count=0,
+            ),
+        ),
+    )

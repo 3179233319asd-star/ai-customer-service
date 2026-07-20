@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.feedback import Feedback
 from app.models.message import Message
 from app.models.session import ConversationSession
 from app.models.user import User
@@ -122,13 +123,52 @@ class SessionRepository:
         *,
         limit: int,
         offset: int,
+        q: str | None = None,
+        status: str | None = None,
+        min_rating: int | None = None,
+        sort: str = "last_message_at",
+        order: str = "desc",
     ) -> tuple[list[tuple[ConversationSession, User]], int]:
-        """Return all non-deleted sessions with joined owner, newest first."""
+        """Return all sessions (including soft-deleted) with joined owner, newest first."""
+
+        message_counts = (
+            select(
+                Message.session_id.label("session_id"),
+                func.count(Message.id).label("message_count"),
+            )
+            .group_by(Message.session_id)
+            .subquery()
+        )
+        feedback_stats = (
+            select(
+                Message.session_id.label("session_id"),
+                func.avg(Feedback.rating).label("average_rating"),
+            )
+            .join(Feedback, Feedback.message_id == Message.id)
+            .group_by(Message.session_id)
+            .subquery()
+        )
+        conditions = []
+        if q and q.strip():
+            pattern = f"%{q.strip()}%"
+            conditions.append(
+                or_(
+                    ConversationSession.title.ilike(pattern),
+                    User.email.ilike(pattern),
+                    User.full_name.ilike(pattern),
+                )
+            )
+        if status:
+            conditions.append(ConversationSession.status == status)
+        if min_rating is not None:
+            conditions.append(feedback_stats.c.average_rating >= min_rating)
 
         total_result = await self.session.execute(
-            select(func.count(ConversationSession.id)).where(
-                ConversationSession.deleted_at.is_(None),
-            )
+            select(func.count(ConversationSession.id))
+            .join(User, ConversationSession.user_id == User.id)
+            .outerjoin(message_counts, message_counts.c.session_id == ConversationSession.id)
+            .outerjoin(feedback_stats, feedback_stats.c.session_id == ConversationSession.id)
+            .where(*conditions)
         )
         total = int(total_result.scalar_one())
 
@@ -136,11 +176,21 @@ class SessionRepository:
             ConversationSession.last_message_at,
             ConversationSession.created_at,
         )
+        sort_columns = {
+            "last_message_at": sort_timestamp,
+            "created_at": ConversationSession.created_at,
+            "message_count": func.coalesce(message_counts.c.message_count, 0),
+            "average_rating": func.coalesce(feedback_stats.c.average_rating, 0),
+        }
+        sort_column = sort_columns.get(sort, sort_timestamp)
+        direction = asc if order == "asc" else desc
         result = await self.session.execute(
             select(ConversationSession, User)
             .join(User, ConversationSession.user_id == User.id)
-            .where(ConversationSession.deleted_at.is_(None))
-            .order_by(desc(sort_timestamp), desc(ConversationSession.id))
+            .outerjoin(message_counts, message_counts.c.session_id == ConversationSession.id)
+            .outerjoin(feedback_stats, feedback_stats.c.session_id == ConversationSession.id)
+            .where(*conditions)
+            .order_by(direction(sort_column), desc(ConversationSession.id))
             .limit(limit)
             .offset(offset)
         )
@@ -151,14 +201,13 @@ class SessionRepository:
         *,
         session_uuid: str,
     ) -> tuple[ConversationSession, User] | None:
-        """Return a non-deleted session with its owner, regardless of user."""
+        """Return a session (including soft-deleted) with its owner, regardless of user."""
 
         result = await self.session.execute(
             select(ConversationSession, User)
             .join(User, ConversationSession.user_id == User.id)
             .where(
                 ConversationSession.uuid == session_uuid,
-                ConversationSession.deleted_at.is_(None),
             )
         )
         return result.one_or_none()
@@ -184,3 +233,33 @@ class SessionRepository:
         conversation.deleted_at = datetime.now(timezone.utc)
         await self.session.flush()
         return True
+
+    async def list_all_for_export(
+        self,
+        *,
+        limit: int = 10_000,
+    ) -> list[tuple[ConversationSession, User, Message, Feedback | None]]:
+        """Return all sessions (including soft-deleted) with owners, messages and feedback for CSV export."""
+
+        result = await self.session.execute(
+            select(ConversationSession, User, Message, Feedback)
+            .join(User, ConversationSession.user_id == User.id)
+            .join(Message, Message.session_id == ConversationSession.id)
+            .outerjoin(Feedback, Feedback.message_id == Message.id)
+            .order_by(ConversationSession.id.desc(), Message.created_at.asc(), Feedback.created_at.asc())
+            .limit(limit)
+        )
+        return list(result.all())
+
+    async def update_title(
+        self,
+        *,
+        conversation: ConversationSession,
+        title: str,
+    ) -> ConversationSession:
+        """Update the session title."""
+
+        conversation.title = title
+        await self.session.flush()
+        await self.session.refresh(conversation)
+        return conversation

@@ -2,6 +2,7 @@
 import { Plus, MessageSquare, Trash2 } from 'lucide-vue-next'
 import SkeletonLoader from '@/components/shared/SkeletonLoader.vue'
 import EmptyState from '@/components/shared/EmptyState.vue'
+import { formatRelativeTime } from '@/utils/time'
 import type { SessionSummary } from '@/types/chat'
 
 defineProps<{
@@ -20,6 +21,15 @@ function onDelete(sessionUuid: string, event: MouseEvent) {
   event.stopPropagation()
   emit('delete', sessionUuid)
 }
+
+function formatShortDate(iso: string): string {
+  const d = new Date(iso)
+  const m = d.getMonth() + 1
+  const day = d.getDate()
+  const h = d.getHours().toString().padStart(2, '0')
+  const min = d.getMinutes().toString().padStart(2, '0')
+  return `${m}月${day}日 ${h}:${min}`
+}
 </script>
 
 <template>
@@ -31,15 +41,12 @@ function onDelete(sessionUuid: string, event: MouseEvent) {
       <h2>会话</h2>
       <button
         type="button"
-        class="icon-button"
+        class="new-session-btn"
         aria-label="新建会话"
         title="新建会话"
         @click="$emit('create')"
       >
-        <Plus
-          :size="18"
-          aria-hidden="true"
-        />
+        <Plus :size="18" aria-hidden="true" />
       </button>
     </div>
 
@@ -68,8 +75,8 @@ function onDelete(sessionUuid: string, event: MouseEvent) {
     >
       <EmptyState
         :icon="MessageSquare"
-        title="暂无会话"
-        description="点击上方 + 创建你的第一个会话。"
+        title="暂无会话历史"
+        description="发送第一条问题后将自动创建对话"
       />
     </div>
     <div
@@ -84,13 +91,9 @@ function onDelete(sessionUuid: string, event: MouseEvent) {
         class="session-select"
         @click="emit('select', session.uuid)"
       >
-        <MessageSquare
-          :size="16"
-          aria-hidden="true"
-        />
         <span class="session-info">
-        <span class="session-title">{{ session.title || '未命名会话' }}</span>
-        <span class="session-meta">{{ session.message_count }} 条消息</span>
+          <span class="session-title">{{ session.title || '未命名会话' }}</span>
+          <span class="session-meta">{{ formatShortDate(session.created_at) }}</span>
         </span>
       </button>
       <button
@@ -111,7 +114,6 @@ function onDelete(sessionUuid: string, event: MouseEvent) {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
@@ -120,25 +122,33 @@ function onDelete(sessionUuid: string, event: MouseEvent) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 64px;
+  min-height: 56px;
   padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--color-border);
 }
 
 h2 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-text);
 }
 
-.icon-button {
+.new-session-btn {
   display: inline-grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
-  border: 1px solid var(--color-border);
+  border: none;
   border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+
+.new-session-btn:hover {
   background: var(--color-canvas);
-  color: var(--color-text);
+  color: var(--color-action);
 }
 
 .sidebar-state {
@@ -150,8 +160,22 @@ h2 {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  border-bottom: 1px solid var(--color-border);
+  margin: 2px var(--space-2);
+  border-radius: var(--radius-md);
   background: transparent;
+  transition: background 120ms;
+}
+
+.session-row.active {
+  background: color-mix(in srgb, var(--color-action) 10%, transparent);
+}
+
+.session-row:hover {
+  background: var(--color-canvas);
+}
+
+.session-row.active:hover {
+  background: color-mix(in srgb, var(--color-action) 12%, transparent);
 }
 
 .session-select {
@@ -160,7 +184,7 @@ h2 {
   gap: var(--space-2);
   min-width: 0;
   flex: 1;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border: 0;
   background: transparent;
   color: var(--color-text);
@@ -168,18 +192,9 @@ h2 {
   cursor: pointer;
 }
 
-.session-row.active {
-  box-shadow: inset 3px 0 0 var(--color-action);
-  background: #eef8f8;
-}
-
-.session-row:hover {
-  background: color-mix(in srgb, var(--color-action) 5%, transparent);
-}
-
 .session-info {
   display: grid;
-  gap: var(--space-1);
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
@@ -187,32 +202,39 @@ h2 {
 .session-title,
 .session-meta {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .session-title {
-  font-weight: 650;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.session-row.active .session-title {
+  color: var(--color-action);
 }
 
 .session-meta {
   color: var(--color-text-muted);
-  font-size: 0.82rem;
+  font-size: 0.75rem;
 }
 
 .delete-button {
   display: inline-grid;
   place-items: center;
-  margin-right: var(--space-2);
+  margin-right: var(--space-1);
   min-width: 28px;
   min-height: 28px;
   flex-shrink: 0;
-  border: 1px solid transparent;
+  border: none;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms, color 120ms, border-color 120ms;
+  transition: opacity 120ms, color 120ms, background 120ms;
 }
 
 .session-row:hover .delete-button {
@@ -221,13 +243,12 @@ h2 {
 
 .delete-button:hover {
   color: var(--color-danger);
-  border-color: var(--color-border);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
 }
 
 .skeleton-row {
   display: grid;
   gap: 6px;
   padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
 }
 </style>

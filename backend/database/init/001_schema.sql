@@ -85,9 +85,32 @@ CREATE TABLE IF NOT EXISTS `messages` (
         ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `knowledge_bases` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `uuid` CHAR(36) NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `name` VARCHAR(255) NOT NULL,
+    `description` TEXT NULL,
+    `collection_name` VARCHAR(255) NOT NULL,
+    `document_count` INT UNSIGNED NOT NULL DEFAULT 0,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    `deleted_at` DATETIME(6) NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_kb_uuid` (`uuid`),
+    UNIQUE KEY `uq_kb_user_collection` (`user_id`, `collection_name`),
+    KEY `idx_kb_user` (`user_id`),
+    KEY `idx_kb_created` (`created_at`),
+    CONSTRAINT `fk_kb_user_id`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `knowledge_documents` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `uuid` CHAR(36) NOT NULL,
+    `knowledge_base_id` BIGINT UNSIGNED NOT NULL,
     `uploaded_by` BIGINT UNSIGNED NOT NULL,
     `original_filename` VARCHAR(255) NOT NULL,
     `stored_filename` VARCHAR(255) NOT NULL,
@@ -111,6 +134,11 @@ CREATE TABLE IF NOT EXISTS `knowledge_documents` (
     KEY `idx_knowledge_documents_status_created` (`status`, `created_at`),
     KEY `idx_knowledge_documents_uploaded_by_created` (`uploaded_by`, `created_at`),
     KEY `idx_knowledge_documents_file_type` (`file_type`),
+    KEY `idx_knowledge_documents_kb` (`knowledge_base_id`),
+    CONSTRAINT `fk_knowledge_documents_kb`
+        FOREIGN KEY (`knowledge_base_id`) REFERENCES `knowledge_bases` (`id`)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
     CONSTRAINT `fk_knowledge_documents_uploaded_by`
         FOREIGN KEY (`uploaded_by`) REFERENCES `users` (`id`)
         ON UPDATE CASCADE

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiError } from '@/api/client'
 import { createFeedback as createFeedbackApi } from '@/api/feedback'
-import { createSession, deleteSession as deleteSessionApi, getSessionDetail, listSessions } from '@/api/sessions'
+import { createSession, deleteSession as deleteSessionApi, getSessionDetail, listSessions, updateSession } from '@/api/sessions'
 import { streamChat, SseProtocolError, type ChatStreamEvent } from '@/api/sse'
 import type {
   CreateFeedbackInput,
@@ -20,6 +20,7 @@ export interface UiMessage extends Message {
   streamStatus: StreamStatus
   streamError: string | null
   originalQuestion: string | null
+  suggestions: string[]
 }
 
 function clientId(): string {
@@ -38,6 +39,7 @@ function toUiMessage(message: Message): UiMessage {
     streamStatus: 'completed',
     streamError: null,
     originalQuestion: null,
+    suggestions: [],
   }
 }
 
@@ -60,6 +62,7 @@ function createOptimisticMessage(role: 'user' | 'assistant', content: string, or
     streamStatus: role === 'assistant' ? 'connecting' : 'completed',
     streamError: null,
     originalQuestion,
+    suggestions: [],
   }
 }
 
@@ -80,6 +83,7 @@ export const useConversationStore = defineStore('conversations', () => {
   const streamError = ref<string | null>(null)
   const lastHeartbeatAt = ref<string | null>(null)
   const feedbackByMessageUuid = ref<Record<string, Feedback>>({})
+  const scrollTick = ref(0)
 
   let selectionRequestId = 0
   let activeController: AbortController | null = null
@@ -182,12 +186,14 @@ export const useConversationStore = defineStore('conversations', () => {
       assistant.citations = event.data.citations
       assistant.streamStatus = 'streaming'
       streamStatus.value = 'streaming'
+      scrollTick.value++
       return
     }
     if (event.event === 'delta') {
       assistant.content += event.data.content
       assistant.streamStatus = 'streaming'
       streamStatus.value = 'streaming'
+      scrollTick.value++
       return
     }
     if (event.event === 'heartbeat') {
@@ -202,8 +208,10 @@ export const useConversationStore = defineStore('conversations', () => {
       assistant.completion_tokens = event.data.completion_tokens
       assistant.finish_reason = event.data.finish_reason
       assistant.citations = event.data.citations
+      assistant.suggestions = event.data.suggestions ?? []
       assistant.streamStatus = 'completed'
       streamStatus.value = 'completed'
+      scrollTick.value++
       return
     }
     if (event.event === 'error') {
@@ -245,6 +253,22 @@ export const useConversationStore = defineStore('conversations', () => {
     streamStatus.value = 'connecting'
     streamError.value = null
 
+    // Auto-title: name session after the first question
+    let newTitle: string | null = null
+    const idx = sessions.value.findIndex(s => s.uuid === sessionUuid)
+    if (idx !== -1) {
+      const currentSession = sessions.value[idx]
+      if (!currentSession.title || currentSession.title === '未命名会话') {
+        newTitle = question.length > 30 ? question.slice(0, 30) + '...' : question
+        sessions.value.splice(idx, 1, { ...currentSession, title: newTitle })
+        try {
+          await updateSession(sessionUuid, newTitle)
+        } catch {
+          // Non-critical
+        }
+      }
+    }
+
     const userMessage = createOptimisticMessage('user', question, question)
     const assistantMessage = createOptimisticMessage('assistant', '', question)
     activeAssistantClientId = assistantMessage.clientId
@@ -257,7 +281,15 @@ export const useConversationStore = defineStore('conversations', () => {
       })
       lastFailedQuestion = null
       const currentRequestId = selectionRequestId
-      void refreshSelectedDetail(currentRequestId, sessionUuid).catch(() => undefined)
+      void refreshSelectedDetail(currentRequestId, sessionUuid).then(() => {
+        // Refresh may overwrite auto-title, restore it
+        if (newTitle) {
+          const si = sessions.value.findIndex(s => s.uuid === sessionUuid)
+          if (si !== -1 && sessions.value[si].title !== newTitle) {
+            sessions.value.splice(si, 1, { ...sessions.value[si], title: newTitle })
+          }
+        }
+      }).catch(() => undefined)
     } catch (error) {
       const assistant = activeAssistant()
       if (assistant) {
@@ -320,6 +352,25 @@ export const useConversationStore = defineStore('conversations', () => {
     streamError.value = null
   }
 
+  function reset(): void {
+    dispose()
+    sessions.value = []
+    selectedSessionUuid.value = null
+    messages.value = []
+    loadStatus.value = 'idle'
+    loadError.value = null
+    lastHeartbeatAt.value = null
+    feedbackByMessageUuid.value = {}
+    lastFailedQuestion = null
+    selectionRequestId = 0
+  }
+
+  async function renameSession(sessionUuid: string, title: string): Promise<void> {
+    const updated = await updateSession(sessionUuid, title)
+    const idx = sessions.value.findIndex(s => s.uuid === sessionUuid)
+    if (idx !== -1) sessions.value[idx] = updated
+  }
+
   return {
     sessions,
     selectedSessionUuid,
@@ -331,6 +382,7 @@ export const useConversationStore = defineStore('conversations', () => {
     streamError,
     lastHeartbeatAt,
     feedbackByMessageUuid,
+    scrollTick,
     loadSessions,
     selectSession,
     createNewSession,
@@ -339,6 +391,8 @@ export const useConversationStore = defineStore('conversations', () => {
     stopStream,
     retryLastQuestion,
     submitFeedback,
+    renameSession,
     dispose,
+    reset,
   }
 })

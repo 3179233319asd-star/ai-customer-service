@@ -21,6 +21,9 @@ class KnowledgeDocument(Base):
         nullable=False,
         default=lambda: str(uuid4()),
     )
+    knowledge_base_id: Mapped[int] = mapped_column(
+        ForeignKey("knowledge_bases.id"), nullable=False
+    )
     uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     stored_filename: Mapped[str] = mapped_column(String(255), nullable=False)

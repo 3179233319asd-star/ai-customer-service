@@ -28,12 +28,14 @@ async def upload_document(
     current_user: Annotated[User, Depends(get_current_user)],
     knowledge_service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
     file: UploadFile = File(...),
+    knowledge_base_uuid: str | None = None,
 ) -> ApiResponse[KnowledgeDocumentPayload]:
     """Upload, parse, and chunk a knowledge-base document."""
 
     result = await knowledge_service.upload_document(
         user=current_user,
         upload_file=file,
+        knowledge_base_uuid=knowledge_base_uuid,
     )
     return ApiResponse.success_response(
         message="Knowledge document uploaded.",

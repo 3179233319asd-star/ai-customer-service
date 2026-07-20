@@ -38,7 +38,7 @@ function submit(): void {
       :disabled="disabled"
       @click="toggle"
     >
-      {{ submitted ? '已评价' : '对这条回答评分' }}
+      对这条回答评分
     </button>
     <span v-else-if="submitted" class="done-label">已评价</span>
 
@@ -80,16 +80,17 @@ function submit(): void {
 
 <style scoped>
 .feedback {
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
 }
 
 .trigger {
   border: none;
   background: none;
   color: var(--color-text-muted);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   cursor: pointer;
   padding: 0;
+  transition: color 120ms;
 }
 
 .trigger:hover {
@@ -97,7 +98,7 @@ function submit(): void {
 }
 
 .done-label {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--color-success);
 }
 
@@ -105,9 +106,9 @@ function submit(): void {
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-canvas);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 6%);
 }
 
 .row {
@@ -133,7 +134,7 @@ textarea {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: var(--space-2);
-  background: var(--color-surface);
+  background: var(--color-canvas);
   color: var(--color-text);
   font: inherit;
 }
@@ -144,22 +145,30 @@ textarea {
 }
 
 .actions button {
-  border: 1px solid var(--color-border);
+  border: none;
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-3);
-  background: var(--color-surface);
+  background: var(--color-canvas);
   color: var(--color-text);
   font-size: 0.85rem;
   cursor: pointer;
+  transition: background 120ms;
 }
 
 .actions button[type="submit"] {
   background: var(--color-action);
-  color: white;
-  border-color: transparent;
+  color: #fff;
+}
+
+.actions button[type="submit"]:hover {
+  background: var(--color-action-hover);
 }
 
 .actions .cancel {
   color: var(--color-text-muted);
+}
+
+.actions .cancel:hover {
+  background: var(--color-border);
 }
 </style>

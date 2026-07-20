@@ -201,10 +201,10 @@ def test_upload_txt_document_embeds_chunks_and_marks_document_ready(
     assert document["chunks"][0]["chunk_index"] == 0
     assert "Refund policy" in document["chunks"][0]["content"]
     assert all(
-        chunk["vector_collection"] == "test-knowledge"
-        and chunk["vector_id"].startswith("knowledge:")
-        for chunk in document["chunks"]
-    )
+            chunk["vector_collection"] == "default"
+            and chunk["vector_id"].startswith("knowledge:")
+            for chunk in document["chunks"]
+        )
 
 
 def test_upload_markdown_document_extracts_section_titles(client: TestClient) -> None:

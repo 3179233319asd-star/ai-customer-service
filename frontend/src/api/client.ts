@@ -35,7 +35,7 @@ export function notifyUnauthorized(): void {
   unauthorizedHandler?.()
 }
 
-function buildUrl(path: string): string {
+export function buildUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 

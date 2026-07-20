@@ -150,3 +150,42 @@ class DailyUsageRepository:
             "llm_request_count": int(row[8] or 0),
             "llm_error_count": int(row[9] or 0),
         }
+
+    async def get_daily_breakdown(
+        self,
+        *,
+        from_date: date | None = None,
+        to_date: date | None = None,
+    ) -> list[dict[str, object]]:
+        """Return usage grouped by date for chart rendering."""
+
+        filters = []
+        if from_date is not None:
+            filters.append(DailyUsage.usage_date >= from_date)
+        if to_date is not None:
+            filters.append(DailyUsage.usage_date <= to_date)
+
+        result = await self.session.execute(
+            select(
+                DailyUsage.usage_date,
+                func.sum(DailyUsage.message_count),
+                func.sum(DailyUsage.assistant_message_count),
+                func.sum(DailyUsage.llm_request_count),
+                func.sum(DailyUsage.llm_error_count),
+                func.count(func.distinct(DailyUsage.user_id)),
+            )
+            .where(*filters)
+            .group_by(DailyUsage.usage_date)
+            .order_by(DailyUsage.usage_date.asc())
+        )
+        return [
+            {
+                "usage_date": str(row[0]),
+                "message_count": int(row[1] or 0),
+                "assistant_message_count": int(row[2] or 0),
+                "llm_request_count": int(row[3] or 0),
+                "llm_error_count": int(row[4] or 0),
+                "unique_users": int(row[5] or 0),
+            }
+            for row in result.all()
+        ]

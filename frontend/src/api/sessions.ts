@@ -32,3 +32,11 @@ export function deleteSession(sessionUuid: string): Promise<null> {
     method: 'POST',
   })
 }
+
+export async function updateSession(sessionUuid: string, title: string): Promise<SessionSummary> {
+  const payload = await request<SessionPayload>(`/sessions/${encodeURIComponent(sessionUuid)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ title, channel: 'web' }),
+  })
+  return payload.session
+}

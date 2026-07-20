@@ -23,7 +23,7 @@ const props = withDefaults(
     ease?: number
   }>(),
   {
-    color: '#087e8b',
+    color: '#1a1a1a',
     quantity: 80,
     staticity: 50,
     ease: 50,

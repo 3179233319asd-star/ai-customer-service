@@ -67,6 +67,7 @@ class KnowledgeDocumentRepository:
     async def create(
         self,
         *,
+        knowledge_base_id: int,
         uploaded_by: int,
         original_filename: str,
         stored_filename: str,
@@ -80,6 +81,7 @@ class KnowledgeDocumentRepository:
         """Create and persist knowledge document metadata."""
 
         document = KnowledgeDocument(
+            knowledge_base_id=knowledge_base_id,
             uploaded_by=uploaded_by,
             original_filename=original_filename,
             stored_filename=stored_filename,
@@ -212,6 +214,21 @@ class KnowledgeDocumentRepository:
             .select_from(KnowledgeDocument)
             .where(
                 KnowledgeDocument.uploaded_by == user_id,
+                KnowledgeDocument.deleted_at.is_(None),
+            )
+        )
+        return result.scalar_one()
+
+    async def count_active_by_kb(self, *, kb_id: int) -> int:
+        """Return the number of non-deleted documents in a knowledge base."""
+
+        from sqlalchemy import func
+
+        result = await self.session.execute(
+            select(func.count())
+            .select_from(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.knowledge_base_id == kb_id,
                 KnowledgeDocument.deleted_at.is_(None),
             )
         )

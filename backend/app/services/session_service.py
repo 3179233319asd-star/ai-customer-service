@@ -170,3 +170,32 @@ class SessionService:
         except SQLAlchemyError as exc:
             await self.session.rollback()
             raise ServiceUnavailable("Unable to delete session.") from exc
+
+    async def update_title(
+        self,
+        *,
+        user: User,
+        session_uuid: str,
+        title: str,
+    ) -> ConversationSession:
+        """Update the title of an owned conversation session."""
+
+        trimmed = title.strip()[:255] or None
+        try:
+            conversation = await self.sessions.get_owned_by_uuid(
+                user_id=user.id,
+                session_uuid=session_uuid,
+            )
+            if not conversation:
+                raise SessionNotFound()
+            conversation = await self.sessions.update_title(
+                conversation=conversation,
+                title=trimmed or "未命名会话",
+            )
+            await self.session.commit()
+            return conversation
+        except SessionNotFound:
+            raise
+        except SQLAlchemyError as exc:
+            await self.session.rollback()
+            raise ServiceUnavailable("Unable to update session title.") from exc

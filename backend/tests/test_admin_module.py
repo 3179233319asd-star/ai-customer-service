@@ -245,6 +245,122 @@ def test_admin_session_list_supports_pagination(client: TestClient) -> None:
     assert len(second_page.json()["data"]["sessions"]) == 1
 
 
+def test_admin_session_list_supports_keyword_search(client: TestClient) -> None:
+    admin = register_admin_user(client, email="search-admin@example.com")
+    user = register_user(client, email="vip-customer@example.com")
+    other = register_user(client, email="other-customer@example.com")
+    client.post(
+        "/api/v1/sessions",
+        headers=auth_headers(user["access_token"]),
+        json={"title": "Refund escalation"},
+    )
+    client.post(
+        "/api/v1/sessions",
+        headers=auth_headers(other["access_token"]),
+        json={"title": "Shipping question"},
+    )
+
+    response = client.get(
+        "/api/v1/admin/sessions?q=refund",
+        headers=auth_headers(admin["access_token"]),
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["total"] == 1
+    assert data["sessions"][0]["title"] == "Refund escalation"
+
+
+def test_admin_session_list_supports_status_filter(client: TestClient) -> None:
+    admin = register_admin_user(client, email="status-admin@example.com")
+    user = register_user(client, email="status-user@example.com")
+    active_resp = client.post(
+        "/api/v1/sessions",
+        headers=auth_headers(user["access_token"]),
+        json={"title": "Active session"},
+    )
+    closed_resp = client.post(
+        "/api/v1/sessions",
+        headers=auth_headers(user["access_token"]),
+        json={"title": "Closed session"},
+    )
+    closed_uuid = closed_resp.json()["data"]["session"]["uuid"]
+
+    async def close_session() -> None:
+        from sqlalchemy import update
+
+        from app.api.deps import get_db_session as gds
+        from app.models.session import ConversationSession
+
+        override = client.app.dependency_overrides[gds]
+        async for session in override():
+            await session.execute(
+                update(ConversationSession)
+                .where(ConversationSession.uuid == closed_uuid)
+                .values(status="closed")
+            )
+            await session.commit()
+            break
+
+    asyncio.run(close_session())
+    assert active_resp.status_code == 201
+
+    response = client.get(
+        "/api/v1/admin/sessions?status=closed",
+        headers=auth_headers(admin["access_token"]),
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["total"] == 1
+    assert data["sessions"][0]["title"] == "Closed session"
+
+
+def test_admin_session_list_supports_message_count_sort(client: TestClient) -> None:
+    admin = register_admin_user(client, email="sort-admin@example.com")
+    user = register_user(client, email="sort-user@example.com")
+    short_resp = client.post(
+        "/api/v1/sessions",
+        headers=auth_headers(user["access_token"]),
+        json={"title": "Short"},
+    )
+    long_resp = client.post(
+        "/api/v1/sessions",
+        headers=auth_headers(user["access_token"]),
+        json={"title": "Long"},
+    )
+    long_uuid = long_resp.json()["data"]["session"]["uuid"]
+    client.post(
+        f"/api/v1/sessions/{long_uuid}/chat",
+        headers=auth_headers(user["access_token"]),
+        json={"content": "Hello"},
+    )
+    assert short_resp.status_code == 201
+
+    response = client.get(
+        "/api/v1/admin/sessions?sort=message_count&order=desc",
+        headers=auth_headers(admin["access_token"]),
+    )
+
+    assert response.status_code == 200
+    sessions = response.json()["data"]["sessions"]
+    assert sessions[0]["title"] == "Long"
+    assert sessions[0]["message_count"] > sessions[-1]["message_count"]
+
+
+def test_admin_sessions_export_uses_readable_chinese_headers(client: TestClient) -> None:
+    admin = register_admin_user(client, email="csv-admin@example.com")
+
+    response = client.get(
+        "/api/v1/admin/sessions/export",
+        headers=auth_headers(admin["access_token"]),
+    )
+
+    assert response.status_code == 200
+    assert "会话UUID" in response.text
+    assert "消息内容" in response.text
+
+
 # ---------------------------------------------------------------------------
 # Feedback statistics
 # ---------------------------------------------------------------------------

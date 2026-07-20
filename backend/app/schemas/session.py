@@ -105,6 +105,7 @@ class MessageResponse(BaseModel):
     latency_ms: int | None
     finish_reason: str | None
     citations: list[dict[str, object]] | None
+    metadata_json: dict[str, object] | None = Field(default=None, alias="metadata")
     created_at: datetime
 
     @classmethod
@@ -128,6 +129,7 @@ class MessageResponse(BaseModel):
             latency_ms=message.latency_ms,
             finish_reason=message.finish_reason,
             citations=message.citations,
+            metadata_json=message.metadata_json,
             created_at=message.created_at,
         )
 

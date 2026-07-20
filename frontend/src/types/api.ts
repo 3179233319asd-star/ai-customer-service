@@ -71,3 +71,24 @@ export interface KnowledgeDocumentStatus {
   created_at: string
   processed_at: string | null
 }
+
+export interface KnowledgeBaseResponse {
+  uuid: string
+  name: string
+  description: string | null
+  collection_name: string
+  document_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface KnowledgeBasePayload {
+  knowledge_base: KnowledgeBaseResponse
+}
+
+export interface KnowledgeBaseListPayload {
+  knowledge_bases: KnowledgeBaseResponse[]
+  total: number
+  limit: number
+  offset: number
+}

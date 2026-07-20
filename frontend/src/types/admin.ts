@@ -10,6 +10,10 @@ export interface AdminSessionSummary {
   channel: string
   status: string
   message_count: number
+  feedback_count: number
+  average_rating: number | null
+  helpful_count: number
+  not_helpful_count: number
   owner: AdminSessionOwner
   last_message_at: string | null
   created_at: string
@@ -21,6 +25,16 @@ export interface AdminSessionListPayload {
   total: number
   limit: number
   offset: number
+}
+
+export interface AdminSessionListParams {
+  offset?: number
+  limit?: number
+  q?: string
+  status?: string
+  minRating?: number
+  sort?: string
+  order?: 'asc' | 'desc'
 }
 
 export interface AdminMessageItem {
@@ -58,4 +72,17 @@ export interface AdminUsageStats {
   embedding_tokens: number
   llm_request_count: number
   llm_error_count: number
+}
+
+export interface AdminDailyUsagePoint {
+  usage_date: string
+  message_count: number
+  assistant_message_count: number
+  llm_request_count: number
+  llm_error_count: number
+  unique_users: number
+}
+
+export interface AdminDailyUsageResponse {
+  daily: AdminDailyUsagePoint[]
 }

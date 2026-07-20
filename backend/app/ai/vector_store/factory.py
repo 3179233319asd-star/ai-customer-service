@@ -15,4 +15,5 @@ def build_vector_store(settings: Settings) -> VectorStore:
         host=settings.chroma_host,
         port=settings.chroma_port,
         collection_name=settings.chroma_collection_name,
+        persist_directory=settings.chroma_persist_directory,
     )

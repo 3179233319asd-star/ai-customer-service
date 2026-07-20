@@ -29,6 +29,7 @@ class MessageRepository:
         finish_reason: str | None = None,
         citations: list[dict[str, object]] | None = None,
         retrieval_snapshot: dict[str, object] | None = None,
+        metadata_json: dict[str, object] | None = None,
     ) -> Message:
         """Create and persist a message."""
 
@@ -44,6 +45,7 @@ class MessageRepository:
             finish_reason=finish_reason,
             citations=citations,
             retrieval_snapshot=retrieval_snapshot,
+            metadata_json=metadata_json,
         )
         self.session.add(message)
         await self.session.flush()

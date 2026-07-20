@@ -11,6 +11,7 @@ from app.db.session import get_db_session
 from app.models.user import User
 from app.services.chat_service import ChatService
 from app.services.feedback_service import FeedbackService
+from app.services.knowledge_base_service import KnowledgeBaseService
 from app.services.knowledge_service import KnowledgeService
 from app.services.admin_service import AdminService
 from app.services.session_service import SessionService
@@ -68,6 +69,15 @@ def get_knowledge_service(
     """Return the request-scoped knowledge-base service."""
 
     return KnowledgeService(session=session, settings=settings)
+
+
+def get_knowledge_base_service(
+    session: DbSession,
+    settings: AppSettings,
+) -> KnowledgeBaseService:
+    """Return the request-scoped knowledge-base management service."""
+
+    return KnowledgeBaseService(session=session, settings=settings)
 
 
 def get_feedback_service(session: DbSession) -> FeedbackService:

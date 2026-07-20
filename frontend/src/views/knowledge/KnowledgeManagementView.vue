@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { FileText, Trash2, Upload, Loader, AlertCircle, CheckCircle, XCircle } from 'lucide-vue-next'
+import { FileText, Trash2, Upload, Loader, AlertCircle, CheckCircle, XCircle, Library } from 'lucide-vue-next'
 import SkeletonLoader from '@/components/shared/SkeletonLoader.vue'
 import EmptyState from '@/components/shared/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
 import * as knowledgeApi from '@/api/knowledge'
 import { ApiError } from '@/api/client'
 import { useToastStore } from '@/stores/toast'
-import type { KnowledgeDocumentSummary } from '@/types/api'
+import type { KnowledgeDocumentSummary, KnowledgeBaseResponse } from '@/types/api'
 
 const authStore = useAuthStore()
 const toastStore = useToastStore()
@@ -25,6 +25,10 @@ const pendingFile = ref<File | null>(null)
 const deletingUuid = ref<string | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const isDragging = ref(false)
+
+// Knowledge base selector
+const knowledgeBases = ref<KnowledgeBaseResponse[]>([])
+const selectedKbUuid = ref<string | null>(null)
 
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 const hasMore = computed(() => offset.value + PAGE_SIZE < total.value)
@@ -111,17 +115,18 @@ async function doUpload(): Promise<void> {
   uploadStatus.value = 'uploading'
   uploadError.value = ''
   try {
-    await knowledgeApi.uploadDocument(pendingFile.value)
+    await knowledgeApi.uploadDocument(pendingFile.value, selectedKbUuid.value)
     uploadStatus.value = 'success'
     pendingFile.value = null
     toastStore.success('上传成功，文档正在处理中。')
     if (fileInput.value) {
       fileInput.value.value = ''
     }
-    await loadDocuments()
+    await Promise.all([loadDocuments(), loadKnowledgeBases()])
   } catch (err) {
     uploadStatus.value = 'error'
-    uploadError.value = err instanceof ApiError ? err.message : '上传失败，请重试。'
+    const detailMsg = (err as any)?.details?.document?.error_message
+    uploadError.value = detailMsg || (err instanceof ApiError ? err.message : '上传失败，请重试。')
     toastStore.error(uploadError.value)
   }
 }
@@ -132,7 +137,7 @@ async function doDelete(uuid: string): Promise<void> {
   try {
     await knowledgeApi.deleteDocument(uuid)
     toastStore.success('文档已删除')
-    await loadDocuments()
+    await Promise.all([loadDocuments(), loadKnowledgeBases()])
   } catch {
     // 静默处理，列表会反映当前状态
   } finally {
@@ -143,6 +148,25 @@ async function doDelete(uuid: string): Promise<void> {
 function onDragOver(e: DragEvent): void {
   e.preventDefault()
   isDragging.value = true
+}
+
+async function loadKnowledgeBases(): Promise<void> {
+  try {
+    // First, repair any historical drift in document counts
+    await knowledgeApi.repairKnowledgeBaseCounts()
+  } catch {
+    // Best-effort, fall through to normal listing
+  }
+  try {
+    const data = await knowledgeApi.listKnowledgeBases(0, 50)
+    knowledgeBases.value = data.knowledge_bases
+    if (!selectedKbUuid.value && data.knowledge_bases.length > 0) {
+      const defaultKb = data.knowledge_bases.find(kb => kb.collection_name === 'default')
+      selectedKbUuid.value = (defaultKb ?? data.knowledge_bases[0]).uuid
+    }
+  } catch {
+    // Non-critical
+  }
 }
 
 function onDragLeave(): void {
@@ -160,6 +184,7 @@ function onDrop(e: DragEvent): void {
 
 onMounted(() => {
   void loadDocuments()
+  void loadKnowledgeBases()
 })
 </script>
 
@@ -172,6 +197,23 @@ onMounted(() => {
 
     <!-- Upload Section -->
     <section class="upload-section" aria-label="上传文档">
+      <!-- KB selector -->
+      <div v-if="knowledgeBases.length > 0" class="kb-selector">
+        <Library :size="16" aria-hidden="true" />
+        <label>
+          目标知识库：
+          <select v-model="selectedKbUuid" class="kb-select">
+            <option
+              v-for="kb in knowledgeBases"
+              :key="kb.uuid"
+              :value="kb.uuid"
+            >
+              {{ kb.name }} ({{ kb.document_count }} 篇文档)
+            </option>
+          </select>
+        </label>
+      </div>
+
       <div
         class="dropzone"
         :class="{ dragging: isDragging, hasFile: !!pendingFile }"
@@ -380,6 +422,27 @@ onMounted(() => {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
+}
+
+.kb-selector {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.kb-select {
+  margin-left: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+  background: var(--color-canvas);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.875rem;
 }
 
 .dropzone {

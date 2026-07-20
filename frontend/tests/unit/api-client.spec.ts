@@ -48,6 +48,19 @@ describe('request', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer jwt-token')
   })
 
+  it('uses the API v1 prefix when no explicit API base URL is configured', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      response({ success: true, code: 'OK', message: 'Loaded.', data: null, trace_id: null }),
+    )
+    vi.stubEnv('VITE_API_BASE_URL', '')
+    vi.stubGlobal('fetch', fetchMock)
+
+    await request('/sessions')
+
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/v1/sessions')
+  })
+
   it('does not apply a JSON content type to FormData requests', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       response({ success: true, code: 'OK', message: 'Uploaded.', data: null, trace_id: null }),

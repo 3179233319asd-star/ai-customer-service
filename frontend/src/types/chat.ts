@@ -148,6 +148,7 @@ export interface StreamDoneEvent {
   finish_reason: string | null
   citations: Citation[]
   retrieval_snapshot: RetrievalSnapshot
+  suggestions: string[]
 }
 
 export interface StreamHeartbeatEvent {

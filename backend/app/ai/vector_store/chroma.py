@@ -9,12 +9,25 @@ from app.models.knowledge_document import KnowledgeDocument
 
 
 class ChromaVectorStore(VectorStore):
-    """Chroma-backed vector index for knowledge chunks."""
+    """Chroma-backed vector index for knowledge chunks.
 
-    def __init__(self, *, host: str, port: int, collection_name: str) -> None:
+    Uses PersistentClient (local file mode) by default — no separate
+    Chroma server needed. Switch to HttpClient by setting CHROMA_HOST
+    to a non-localhost address.
+    """
+
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        collection_name: str,
+        persist_directory: str,
+    ) -> None:
         self.host = host
         self.port = port
         self.collection_name = collection_name
+        self.persist_directory = persist_directory
 
     async def upsert_chunks(
         self,
@@ -85,7 +98,7 @@ class ChromaVectorStore(VectorStore):
         except ImportError as exc:
             raise VectorStoreError("chromadb package is not installed.") from exc
 
-        client = chromadb.HttpClient(host=self.host, port=self.port)
+        client = self._get_client()
         collection = client.get_or_create_collection(name=self.collection_name)
         vector_ids = [f"knowledge:{document.uuid}:{chunk.uuid}" for chunk in chunks]
         collection.upsert(
@@ -109,7 +122,7 @@ class ChromaVectorStore(VectorStore):
         except ImportError as exc:
             raise VectorStoreError("chromadb package is not installed.") from exc
 
-        client = chromadb.HttpClient(host=self.host, port=self.port)
+        client = self._get_client()
         collection = client.get_or_create_collection(name=self.collection_name)
         query_kwargs: dict[str, object] = {
             "query_embeddings": [query_embedding],
@@ -136,9 +149,21 @@ class ChromaVectorStore(VectorStore):
         except ImportError as exc:
             raise VectorStoreError("chromadb package is not installed.") from exc
 
-        client = chromadb.HttpClient(host=self.host, port=self.port)
+        client = self._get_client()
         collection = client.get_or_create_collection(name=self.collection_name)
         collection.delete(ids=vector_ids)
+
+    def _get_client(self):
+        """Return a Chroma client — PersistentClient for local, HttpClient for remote."""
+        try:
+            import chromadb
+        except ImportError as exc:
+            raise VectorStoreError("chromadb package is not installed.") from exc
+
+        # Use PersistentClient (local file mode) when host is localhost
+        if self.host in ("localhost", "127.0.0.1", "::1"):
+            return chromadb.PersistentClient(path=self.persist_directory)
+        return chromadb.HttpClient(host=self.host, port=self.port)
 
     def _metadata(
         self,

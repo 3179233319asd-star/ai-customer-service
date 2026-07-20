@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { LogOut, Menu, Shield, X, AlertCircle, MessageSquare, Send } from 'lucide-vue-next'
+import { storeToRefs } from 'pinia'
+import { LogOut, Menu, Shield, X, AlertCircle, MessageSquare } from 'lucide-vue-next'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 import MessageItem from '@/components/chat/MessageItem.vue'
 import SessionSidebar from '@/components/chat/SessionSidebar.vue'
@@ -14,6 +15,7 @@ import type { CreateFeedbackInput } from '@/types/chat'
 const router = useRouter()
 const authStore = useAuthStore()
 const conversations = useConversationStore()
+const { scrollTick } = storeToRefs(conversations)
 const toastStore = useToastStore()
 const sidebarOpen = ref(false)
 const messageList = ref<HTMLElement | null>(null)
@@ -26,12 +28,10 @@ const liveText = computed(() => {
   return ''
 })
 
-function scrollToBottom(scroller: HTMLElement): void {
-  if (typeof scroller.scrollTo === 'function') {
-    scroller.scrollTo({ top: scroller.scrollHeight })
-    return
-  }
-  scroller.scrollTop = scroller.scrollHeight
+function scrollToBottom(): void {
+  const el = messageList.value
+  if (!el) return
+  el.scrollTop = el.scrollHeight
 }
 
 async function initialize(): Promise<void> {
@@ -39,16 +39,18 @@ async function initialize(): Promise<void> {
   if (!conversations.selectedSessionUuid && conversations.sessions[0]) {
     await conversations.selectSession(conversations.sessions[0].uuid)
   }
+  await nextTick()
+  scrollToBottom()
 }
 
 async function signOut(): Promise<void> {
-  conversations.dispose()
+  conversations.reset()
   await authStore.logout()
   await router.replace('/login')
 }
 
 async function createSession(): Promise<void> {
-  await conversations.createNewSession('新建会话')
+  await conversations.createNewSession(null)
   sidebarOpen.value = false
   toastStore.success('会话已创建')
 }
@@ -56,6 +58,8 @@ async function createSession(): Promise<void> {
 async function selectSession(sessionUuid: string): Promise<void> {
   await conversations.selectSession(sessionUuid)
   sidebarOpen.value = false
+  await nextTick()
+  scrollToBottom()
 }
 
 async function handleDeleteSession(sessionUuid: string): Promise<void> {
@@ -68,15 +72,10 @@ async function handleDeleteSession(sessionUuid: string): Promise<void> {
 }
 
 async function send(content: string): Promise<void> {
-  const scroller = messageList.value
-  const shouldStick = !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80
-  void conversations.sendQuestion(content)
-  await nextTick()
-  if (shouldStick) {
-    if (scroller) {
-      scrollToBottom(scroller)
-    }
+  if (!conversations.selectedSessionUuid) {
+    await conversations.createNewSession()
   }
+  void conversations.sendQuestion(content)
 }
 
 async function submitFeedback(messageUuid: string, input: CreateFeedbackInput): Promise<void> {
@@ -84,12 +83,10 @@ async function submitFeedback(messageUuid: string, input: CreateFeedbackInput): 
   toastStore.success('感谢你的反馈！')
 }
 
-watch(() => conversations.messages.length, async () => {
+// Auto-scroll on streaming deltas and new messages
+watch(scrollTick, async () => {
   await nextTick()
-  const scroller = messageList.value
-  if (scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120) {
-    scrollToBottom(scroller)
-  }
+  scrollToBottom()
 })
 
 onMounted(() => {
@@ -148,46 +145,37 @@ onBeforeUnmount(() => {
         @create="createSession"
         @delete="handleDeleteSession"
       />
+      <div class="sidebar-footer">
+        <button
+          v-if="authStore.user?.role === 'admin'"
+          type="button"
+          class="footer-action"
+          @click="router.push('/admin')"
+        >
+          <Shield
+            :size="16"
+            aria-hidden="true"
+          />
+          管理后台
+        </button>
+        <button
+          type="button"
+          class="footer-action logout"
+          @click="signOut"
+        >
+          <LogOut
+            :size="16"
+            aria-hidden="true"
+          />
+          退出登录
+        </button>
+      </div>
     </div>
 
     <section
       class="chat-region"
       aria-label="聊天工作台"
     >
-      <header class="chat-header">
-        <div class="header-copy">
-          <span class="eyebrow">AI 客服工作台</span>
-          <h1>{{ conversations.selectedSession?.title || '智能客服' }}</h1>
-        </div>
-        <div class="header-actions">
-          <button
-            v-if="authStore.user?.role === 'admin'"
-            type="button"
-            class="icon-button"
-            aria-label="管理后台"
-            title="管理后台"
-            @click="router.push('/admin')"
-          >
-            <Shield
-              :size="18"
-              aria-hidden="true"
-            />
-          </button>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="退出登录"
-            title="退出登录"
-            @click="signOut"
-          >
-            <LogOut
-              :size="18"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </header>
-
       <div
         ref="messageList"
         class="message-list"
@@ -219,36 +207,29 @@ onBeforeUnmount(() => {
           <EmptyState
             :icon="MessageSquare"
             title="开始对话"
-            description="选择左侧会话，或新建一个开始提问。"
-          >
-            <template #action>
-              <button
-                type="button"
-                @click="createSession"
-              >
-                新建会话
-              </button>
-            </template>
-          </EmptyState>
+            description="选择左侧会话开始提问。"
+          />
         </div>
         <div
           v-else-if="conversations.messages.length === 0"
           class="empty-state"
         >
-          <EmptyState
-            :icon="Send"
-            title="暂无消息"
-            description="在下方输入你的问题，AI 客服将为你解答。"
-          />
+          <div class="welcome-brand">
+            <div class="brand-mark">AI</div>
+            <h2>智能客服助手</h2>
+            <p>在下方输入你的问题，AI 客服将结合知识库为你解答。</p>
+          </div>
         </div>
         <MessageItem
           v-for="message in conversations.messages"
           v-else
           :key="message.clientId"
           :message="message"
+          :user-name="authStore.user?.full_name ?? null"
           :feedback-submitted="Boolean(conversations.feedbackByMessageUuid[message.uuid])"
           @retry="conversations.retryLastQuestion"
           @feedback="submitFeedback"
+          @send="send"
         />
       </div>
 
@@ -257,11 +238,10 @@ onBeforeUnmount(() => {
         class="live-status"
         :class="{ active: Boolean(liveText) }"
       >
-        {{ liveText || '输入问题后，助手会基于已上传知识文档回答。' }}
+        {{ liveText || '' }}
       </p>
       <ChatComposer
         :streaming="isStreaming"
-        :disabled="!conversations.selectedSessionUuid"
         @send="send"
         @stop="conversations.stopStream"
       />
@@ -272,82 +252,79 @@ onBeforeUnmount(() => {
 <style scoped>
 .workbench {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: 260px minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
-  background:
-    linear-gradient(180deg, rgb(8 126 139 / 5%), transparent 160px),
-    var(--color-canvas);
+  background: var(--color-canvas);
 }
 
-.sidebar-shell,
-.chat-region {
-  min-height: 0;
-}
-
-.chat-region {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-}
-
-.chat-header {
+.sidebar-shell {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  min-height: 52px;
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--color-border);
+  flex-direction: column;
+  min-height: 0;
   background: var(--color-surface);
 }
 
-.header-copy {
+.chat-region {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  min-height: 0;
+}
+
+.sidebar-footer {
   display: grid;
   gap: 2px;
-  min-width: 0;
+  padding: var(--space-3);
+  margin-top: auto;
 }
 
-.eyebrow {
-  color: var(--color-action);
-  font-size: 0.72rem;
-  font-weight: 800;
-}
-
-h1,
-h2,
-p {
-  margin: 0;
-}
-
-.chat-header h1 {
-  font-size: 1rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.header-actions {
+.footer-action {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-align: left;
+  transition: background 120ms;
 }
 
-.chat-header p,
-.live-status {
+.footer-action:hover {
+  background: var(--color-canvas);
+}
+
+.footer-action.logout {
   color: var(--color-text-muted);
+}
+
+.footer-action.logout:hover {
+  color: var(--color-danger);
+}
+
+h1, h2, p {
+  margin: 0;
 }
 
 .message-list {
   min-height: 0;
   overflow: auto;
-  padding: var(--space-6) max(var(--space-6), calc((100% - 860px) / 2));
+  padding: var(--space-6) clamp(var(--space-4), calc((100% - 880px) / 2), 6vw);
+  scroll-behavior: smooth;
 }
 
 .live-status {
-  min-height: 24px;
+  min-height: 20px;
   padding: var(--space-1) var(--space-4);
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  color: var(--color-text-muted);
 }
 
 .live-status.active {
@@ -361,6 +338,35 @@ p {
   gap: var(--space-3);
   color: var(--color-text-muted);
   text-align: center;
+}
+
+.welcome-brand {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+}
+
+.brand-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #1a1a1a, #444444);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.welcome-brand h2 {
+  font-size: 1.15rem;
+  color: var(--color-text);
+}
+
+.welcome-brand p {
+  font-size: 0.9rem;
+  max-width: 260px;
 }
 
 .icon-button,
@@ -392,7 +398,7 @@ p {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 20;
-    width: min(86vw, 320px);
+    width: min(86vw, 300px);
     transform: translateX(-100%);
     transition: transform 160ms ease;
   }
@@ -426,16 +432,8 @@ p {
     right: var(--space-3);
   }
 
-  .chat-header {
-    padding-left: 60px;
-  }
-
   .message-list {
     padding: var(--space-4);
-  }
-
-  .header-copy p {
-    display: none;
   }
 }
 </style>

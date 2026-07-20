@@ -118,3 +118,52 @@ class FeedbackRepository:
             "average_rating": avg_rating_float,
             "category_counts": category_counts,
         }
+
+    async def get_by_sessions(
+        self,
+        *,
+        session_ids: list[int],
+    ) -> dict[int, dict[str, object]]:
+        """Return per-session feedback stats: feedback_count, average_rating, category counts.
+
+        Returns a dict keyed by session_id (int).
+        """
+
+        if not session_ids:
+            return {}
+
+        # Aggregate count + avg per session
+        agg_result = await self.session.execute(
+            select(
+                Message.session_id,
+                func.count(Feedback.id).label("feedback_count"),
+                func.avg(Feedback.rating).label("average_rating"),
+            )
+            .join(Feedback, Feedback.message_id == Message.id)
+            .where(Message.session_id.in_(session_ids))
+            .group_by(Message.session_id)
+        )
+        agg_map: dict[int, dict[str, object]] = {
+            row.session_id: {
+                "feedback_count": row.feedback_count,
+                "average_rating": round(float(row.average_rating), 1) if row.average_rating is not None else None,
+            }
+            for row in agg_result.all()
+        }
+
+        # Per-category counts
+        cat_result = await self.session.execute(
+            select(
+                Message.session_id,
+                Feedback.category,
+                func.count(Feedback.id).label("cnt"),
+            )
+            .join(Feedback, Feedback.message_id == Message.id)
+            .where(Message.session_id.in_(session_ids))
+            .group_by(Message.session_id, Feedback.category)
+        )
+        for row in cat_result.all():
+            entry = agg_map.setdefault(row.session_id, {"feedback_count": 0, "average_rating": None})
+            entry[f"cat_{row.category}"] = row.cnt
+
+        return agg_map

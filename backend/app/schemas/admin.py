@@ -35,6 +35,10 @@ class AdminSessionSummary(BaseModel):
     channel: str
     status: str
     message_count: int
+    feedback_count: int
+    average_rating: float | None
+    helpful_count: int
+    not_helpful_count: int
     owner: AdminSessionOwner
     last_message_at: datetime | None
     created_at: datetime
@@ -46,6 +50,11 @@ class AdminSessionSummary(BaseModel):
         conversation: ConversationSession,
         user: User,
         message_count: int,
+        *,
+        feedback_count: int = 0,
+        average_rating: float | None = None,
+        helpful_count: int = 0,
+        not_helpful_count: int = 0,
     ) -> "AdminSessionSummary":
         """Build from ORM session and owner."""
 
@@ -55,6 +64,10 @@ class AdminSessionSummary(BaseModel):
             channel=conversation.channel,
             status=conversation.status,
             message_count=message_count,
+            feedback_count=feedback_count,
+            average_rating=average_rating,
+            helpful_count=helpful_count,
+            not_helpful_count=not_helpful_count,
             owner=AdminSessionOwner.from_user(user),
             last_message_at=conversation.last_message_at,
             created_at=conversation.created_at,
@@ -134,3 +147,20 @@ class AdminUsageStatsResponse(BaseModel):
     embedding_tokens: int
     llm_request_count: int
     llm_error_count: int
+
+
+class AdminDailyUsagePoint(BaseModel):
+    """One day of usage data for chart rendering."""
+
+    usage_date: str
+    message_count: int
+    assistant_message_count: int
+    llm_request_count: int
+    llm_error_count: int
+    unique_users: int
+
+
+class AdminDailyUsageResponse(BaseModel):
+    """Daily usage breakdown for the admin dashboard chart."""
+
+    daily: list[AdminDailyUsagePoint]

@@ -42,5 +42,11 @@ Thumbs.db
 # Office temporary files
 ~$*.docx
 
+# Temporary / extracted files
+docx_unpacked/
+requirements_extracted.txt
+*笔试题*
+temp_output.md
+
 # Claude Code
 .claude/

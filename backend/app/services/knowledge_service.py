@@ -15,9 +15,12 @@ from app.ai.embeddings.factory import build_embedding_client
 from app.ai.chunking.text_chunker import TextChunker
 from app.ai.parsers.document_parser import DocumentParseError, DocumentParser
 from app.ai.vector_store.base import VectorStore, VectorStoreError
+from app.ai.vector_store.chroma import ChromaVectorStore
 from app.ai.vector_store.factory import build_vector_store
+from app.ai.vector_store.memory import InMemoryVectorStore
 from app.core.config import Settings
 from app.core.exceptions import (
+    KnowledgeBaseNotFound,
     KnowledgeDocumentDuplicate,
     KnowledgeDocumentNotFound,
     KnowledgeFileRequired,
@@ -26,10 +29,12 @@ from app.core.exceptions import (
     KnowledgeParseFailed,
     ServiceUnavailable,
 )
+from app.models.knowledge_base import KnowledgeBase
 from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.knowledge_document import KnowledgeDocument
 from app.models.user import User
 from app.repositories.daily_usage_repository import DailyUsageRepository
+from app.repositories.knowledge_base_repository import KnowledgeBaseRepository
 from app.repositories.knowledge_chunk_repository import KnowledgeChunkRepository
 from app.repositories.knowledge_document_repository import KnowledgeDocumentRepository
 from app.schemas.knowledge import (
@@ -64,6 +69,7 @@ class KnowledgeService:
         self.settings = settings
         self.documents = KnowledgeDocumentRepository(session)
         self.chunks = KnowledgeChunkRepository(session)
+        self.kb_repo = KnowledgeBaseRepository(session)
         self.parser = DocumentParser()
         self.chunker = TextChunker(
             chunk_size=settings.rag_chunk_size,
@@ -78,6 +84,7 @@ class KnowledgeService:
         *,
         user: User,
         upload_file: UploadFile,
+        knowledge_base_uuid: str | None = None,
     ) -> KnowledgeUploadResult:
         """Validate, store, parse, chunk, and persist a knowledge document."""
 
@@ -86,6 +93,12 @@ class KnowledgeService:
         content = await self._read_upload(upload_file)
         self._validate_content_size(content)
         content_hash = sha256(content).hexdigest()
+
+        kb = await self._resolve_kb(
+            user=user,
+            knowledge_base_uuid=knowledge_base_uuid,
+        )
+        kb_vector_store = self._build_kb_vector_store(kb)
 
         try:
             duplicate = await self.documents.get_active_duplicate_for_user(
@@ -102,6 +115,7 @@ class KnowledgeService:
 
             storage_path, stored_filename = self._store_file(content, file_type)
             document = await self.documents.create(
+                knowledge_base_id=kb.id,
                 uploaded_by=user.id,
                 original_filename=original_filename,
                 stored_filename=stored_filename,
@@ -131,6 +145,7 @@ class KnowledgeService:
                 )
                 await self.session.commit()
                 raise KnowledgeParseFailed(
+                    message=str(exc),
                     details=self._details(failed_document, []),
                 ) from exc
 
@@ -138,7 +153,7 @@ class KnowledgeService:
                 document_id=document.id,
                 chunks=text_chunks,
                 embedding_model=self.settings.embedding_model,
-                vector_collection=self.settings.chroma_collection_name,
+                vector_collection=kb.collection_name,
             )
             parsed_document = await self.documents.mark_parsed(
                 document,
@@ -151,11 +166,13 @@ class KnowledgeService:
                 indexed_chunks = await self._embed_and_index(
                     document=parsed_document,
                     chunks=chunk_records,
+                    vector_store=kb_vector_store,
                 )
                 ready_document = await self.documents.mark_ready(
                     parsed_document,
                     processed_at=self._now(),
                 )
+                await self.kb_repo.increment_document_count(kb)
                 embedding_tokens = sum(c.token_count for c in indexed_chunks)
                 await self.daily_usage.increment_upload(
                     user_id=user.id,
@@ -221,6 +238,10 @@ class KnowledgeService:
                 document,
                 deleted_at=deleted_at,
             )
+            # Decrement the knowledge base document count
+            kb = await self.kb_repo.get_by_id(kb_id=document.knowledge_base_id)
+            if kb is not None:
+                await self.kb_repo.decrement_document_count(kb)
             await self.session.commit()
             return KnowledgeUploadResult(document=deleted_document, chunks=chunks)
         except VectorStoreError as exc:
@@ -363,6 +384,7 @@ class KnowledgeService:
         *,
         document: KnowledgeDocument,
         chunks: list[KnowledgeChunk],
+        vector_store: VectorStore,
     ) -> list[KnowledgeChunk]:
         """Generate embeddings, upsert vectors, and persist vector ids."""
 
@@ -372,11 +394,67 @@ class KnowledgeService:
             document=document,
             chunks=chunks,
             embeddings=embeddings,
+            vector_store=vector_store,
         )
         return await self.chunks.update_vector_ids(
             chunks=chunks,
             vector_ids=vector_ids,
         )
+
+    async def _resolve_kb(
+        self,
+        *,
+        user: User,
+        knowledge_base_uuid: str | None,
+    ) -> KnowledgeBase:
+        """Resolve the target knowledge base, auto-creating a default if needed."""
+
+        if knowledge_base_uuid:
+            kb = await self.kb_repo.get_owned_by_uuid(
+                user_id=user.id,
+                kb_uuid=knowledge_base_uuid,
+            )
+            if kb is None:
+                raise KnowledgeBaseNotFound()
+            return kb
+
+        # Use or create the default knowledge base
+        from app.services.knowledge_base_service import KnowledgeBaseService
+
+        kb_service = KnowledgeBaseService(
+            session=self.session,
+            settings=self.settings,
+        )
+        return await kb_service.ensure_default(user_id=user.id)
+
+    def _build_kb_vector_store(self, kb: KnowledgeBase) -> VectorStore:
+        """Build a vector store targeting a specific knowledge base collection."""
+
+        if isinstance(self.vector_store, InMemoryVectorStore):
+            return InMemoryVectorStore(collection_name=kb.collection_name)
+        return ChromaVectorStore(
+            host=self.settings.chroma_host,
+            port=self.settings.chroma_port,
+            collection_name=kb.collection_name,
+            persist_directory=self.settings.chroma_persist_directory,
+        )
+
+    def _details(
+        self,
+        document: KnowledgeDocument,
+        chunks: list[KnowledgeChunk],
+    ) -> dict[str, object]:
+        """Return JSON-safe document details for business exceptions."""
+
+        payload = KnowledgeDocumentPayload(
+            document=KnowledgeDocumentResponse.from_document(document, chunks),
+        )
+        return payload.model_dump(mode="json")
+
+    def _now(self) -> datetime:
+        """Return a timezone-naive UTC timestamp for existing models."""
+
+        return datetime.now(tz=UTC).replace(tzinfo=None)
 
     async def _embed_chunks(self, chunks: list[KnowledgeChunk]) -> list[list[float]]:
         """Generate one embedding per chunk and validate the provider response."""
@@ -399,11 +477,12 @@ class KnowledgeService:
         document: KnowledgeDocument,
         chunks: list[KnowledgeChunk],
         embeddings: list[list[float]],
+        vector_store: VectorStore,
     ) -> list[str]:
         """Write embeddings to the configured vector store."""
 
         try:
-            vector_ids = await self.vector_store.upsert_chunks(
+            vector_ids = await vector_store.upsert_chunks(
                 document=document,
                 chunks=chunks,
                 embeddings=embeddings,
@@ -415,20 +494,3 @@ class KnowledgeService:
         if len(vector_ids) != len(chunks):
             raise VectorStoreError("Vector store returned the wrong id count.")
         return vector_ids
-
-    def _details(
-        self,
-        document: KnowledgeDocument,
-        chunks: list[KnowledgeChunk],
-    ) -> dict[str, object]:
-        """Return JSON-safe document details for business exceptions."""
-
-        payload = KnowledgeDocumentPayload(
-            document=KnowledgeDocumentResponse.from_document(document, chunks),
-        )
-        return payload.model_dump(mode="json")
-
-    def _now(self) -> datetime:
-        """Return a timezone-naive UTC timestamp for existing models."""
-
-        return datetime.now(tz=UTC).replace(tzinfo=None)

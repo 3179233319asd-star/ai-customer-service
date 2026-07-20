@@ -9,7 +9,7 @@ const props = withDefaults(
   }>(),
   {
     gradientSize: 200,
-    gradientColor: '#087e8b',
+    gradientColor: '#1a1a1a',
     gradientOpacity: 0.15,
   },
 )

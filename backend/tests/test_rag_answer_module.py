@@ -226,6 +226,8 @@ class FakeRetriever:
 class CapturingLLMClient(LLMClient):
     def __init__(self) -> None:
         self.messages_seen: list[dict[str, str]] = []
+        self.call_count = 0
+        self.suggestion_prompt: list[dict[str, str]] | None = None
 
     async def complete(
         self,
@@ -235,7 +237,11 @@ class CapturingLLMClient(LLMClient):
         max_tokens: int,
         temperature: float,
     ) -> LLMResponse:
-        self.messages_seen = messages
+        self.call_count += 1
+        if self.call_count == 1:
+            self.messages_seen = messages
+        else:
+            self.suggestion_prompt = messages
         return LLMResponse(
             content="Refunds are available within 30 days. [C1]",
             model=model,
@@ -253,7 +259,9 @@ class CapturingStreamingLLMClient(CapturingLLMClient):
         max_tokens: int,
         temperature: float,
     ) -> AsyncIterator[LLMStreamChunk]:
-        self.messages_seen = messages
+        self.call_count += 1
+        if self.call_count == 1:
+            self.messages_seen = messages
         yield LLMStreamChunk(content="Refunds are ")
         yield LLMStreamChunk(content="available. [C1]")
         yield LLMStreamChunk(
@@ -323,7 +331,7 @@ def test_rag_answer_service_builds_prompt_and_returns_citations(
                 candidates_considered=1,
                 returned_count=1,
                 embedding_model="test-embedding",
-                vector_collection="test-knowledge",
+                vector_collection="default",
             ),
         )
         fake_retriever = FakeRetriever(result=retrieval_result)
@@ -379,7 +387,7 @@ def test_rag_answer_service_uses_latest_conversation_history(
                 candidates_considered=0,
                 returned_count=0,
                 embedding_model="test-embedding",
-                vector_collection="test-knowledge",
+                vector_collection="default",
             ),
         )
         llm_client = CapturingLLMClient()
@@ -479,7 +487,7 @@ def test_rag_answer_service_streams_metadata_deltas_and_final_usage(
                 candidates_considered=1,
                 returned_count=1,
                 embedding_model="test-embedding",
-                vector_collection="test-knowledge",
+                vector_collection="default",
             ),
         )
         fake_retriever = FakeRetriever(result=retrieval_result)

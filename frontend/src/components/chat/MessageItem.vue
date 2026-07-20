@@ -1,21 +1,48 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { FileText, RotateCcw, ChevronDown, ChevronUp } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { Bot, Copy, Check, RotateCcw, ThumbsUp, ThumbsDown, FileText, ChevronDown, ChevronUp } from 'lucide-vue-next'
 import FeedbackControl from '@/components/chat/FeedbackControl.vue'
 import type { Citation, CreateFeedbackInput } from '@/types/chat'
 import type { UiMessage } from '@/stores/conversations'
 
-defineProps<{
+const props = defineProps<{
   message: UiMessage
   feedbackSubmitted: boolean
+  userName: string | null
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   retry: [question: string]
   feedback: [messageUuid: string, input: CreateFeedbackInput]
+  send: [question: string]
 }>()
 
+const copied = ref(false)
 const expandedCitation = ref<string | null>(null)
+const showFeedback = ref(false)
+
+const userInitial = computed(() => {
+  const name = props.userName?.trim()
+  if (name) return name[0]
+  return 'U'
+})
+
+const displayContent = computed(() => {
+  const raw = props.message.content
+  if (!raw) return '...'
+  // Collapse 2+ consecutive newlines into a single newline
+  return raw.replace(/\n{3,}/g, '\n').replace(/\n{2}/g, '\n')
+})
+
+async function copyContent(content: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(content)
+    copied.value = true
+    setTimeout(() => { copied.value = false }, 2000)
+  } catch {
+    // fallback silently
+  }
+}
 
 function toggleCitation(citationId: string): void {
   expandedCitation.value = expandedCitation.value === citationId ? null : citationId
@@ -24,6 +51,11 @@ function toggleCitation(citationId: string): void {
 function formatScore(score: number): string {
   return (score * 100).toFixed(0) + '%'
 }
+
+function onFeedback(input: CreateFeedbackInput): void {
+  emit('feedback', props.message.uuid, input)
+  showFeedback.value = false
+}
 </script>
 
 <template>
@@ -31,142 +63,260 @@ function formatScore(score: number): string {
     class="message"
     :class="message.role"
   >
-    <div class="message-head">
-      <strong>{{ message.role === 'user' ? '你' : '助手' }}</strong>
-    </div>
-    <div class="message-bubble">
-      <p class="message-text">
-        {{ message.content || (message.role === 'assistant' ? '...' : '') }}
-      </p>
-      <p
-        v-if="message.streamError"
-        class="message-error"
-      >
-        {{ message.streamError }}
-      </p>
-    </div>
-    <div
-      v-if="message.citations?.length"
-      class="citations"
-    >
-      <div
-        v-for="citation in message.citations"
-        :key="citation.citation_id"
-        class="citation-item"
-      >
-        <button
-          type="button"
-          class="citation-chip"
-          :class="{ active: expandedCitation === citation.citation_id }"
-          @click="toggleCitation(citation.citation_id)"
-        >
-          <FileText :size="14" aria-hidden="true" />
-          {{ citation.citation_id }}
-          <span class="citation-source">· {{ citation.original_filename }}</span>
-          <component
-            :is="expandedCitation === citation.citation_id ? ChevronUp : ChevronDown"
-            :size="12"
-            class="chevron"
-          />
-        </button>
-        <div
-          v-if="expandedCitation === citation.citation_id"
-          class="citation-detail"
-        >
-          <p class="detail-score">相关度 {{ formatScore(citation.score) }}</p>
-          <p v-if="citation.section_title" class="detail-section">章节：{{ citation.section_title }}</p>
-          <p v-if="citation.page_number" class="detail-page">第 {{ citation.page_number }} 页</p>
+    <!-- User message -->
+    <template v-if="message.role === 'user'">
+      <div class="msg-row">
+        <div class="avatar user-avatar" :aria-label="userName ?? '用户'">
+          <span class="avatar-text">{{ userInitial }}</span>
+        </div>
+        <div class="msg-body">
+          <span class="msg-label">{{ userName || '你' }}</span>
+          <p class="message-text">{{ message.content }}</p>
         </div>
       </div>
-    </div>
-    <button
-      v-if="(message.streamStatus === 'interrupted' || message.streamStatus === 'stopped') && message.originalQuestion"
-      type="button"
-      class="retry-button"
-      @click="$emit('retry', message.originalQuestion)"
-    >
-      <RotateCcw
-        :size="15"
-        aria-hidden="true"
-      />
-      重试
-    </button>
-    <FeedbackControl
-      v-if="message.role === 'assistant'"
-      :disabled="!message.persisted || message.streamStatus !== 'completed'"
-      :submitted="feedbackSubmitted"
-      @submit="$emit('feedback', message.uuid, $event)"
-    />
+    </template>
+
+    <!-- Assistant message -->
+    <template v-else>
+      <div class="msg-row">
+        <div class="avatar bot-avatar" aria-label="AI 助手">
+          <Bot :size="18" aria-hidden="true" />
+        </div>
+        <div class="msg-body">
+          <span class="msg-label">AI 助手</span>
+          <p class="message-text">
+            {{ displayContent }}
+          </p>
+
+          <!-- Citations -->
+          <div
+            v-if="message.citations?.length"
+            class="citations"
+          >
+            <div
+              v-for="citation in message.citations"
+              :key="citation.citation_id"
+              class="citation-item"
+            >
+              <button
+                type="button"
+                class="citation-chip"
+                :class="{ active: expandedCitation === citation.citation_id }"
+                @click="toggleCitation(citation.citation_id)"
+              >
+                <FileText :size="13" aria-hidden="true" />
+                {{ citation.citation_id }}
+                <span class="citation-source">{{ citation.original_filename }}</span>
+                <component
+                  :is="expandedCitation === citation.citation_id ? ChevronUp : ChevronDown"
+                  :size="12"
+                />
+              </button>
+              <div
+                v-if="expandedCitation === citation.citation_id"
+                class="citation-detail"
+              >
+                <p class="detail-score">相关度 {{ formatScore(citation.score) }}</p>
+                <p v-if="citation.section_title">章节：{{ citation.section_title }}</p>
+                <p v-if="citation.page_number">第 {{ citation.page_number }} 页</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Suggestions -->
+          <div
+            v-if="message.suggestions?.length && message.streamStatus === 'completed'"
+            class="suggestions"
+          >
+            <span class="suggestions-label">你可能想问：</span>
+            <button
+              v-for="(q, idx) in message.suggestions"
+              :key="idx"
+              type="button"
+              class="suggestion-chip"
+              @click="$emit('send', q)"
+            >
+              {{ q }}
+            </button>
+          </div>
+
+          <!-- Error -->
+          <p
+            v-if="message.streamError"
+            class="message-error"
+          >
+            {{ message.streamError }}
+          </p>
+
+          <!-- Actions bar -->
+          <div
+            v-if="message.persisted || message.streamStatus === 'completed'"
+            class="actions"
+          >
+            <button
+              type="button"
+              class="action-btn"
+              title="复制"
+              @click="copyContent(message.content)"
+            >
+              <Check v-if="copied" :size="15" class="icon-copied" />
+              <Copy v-else :size="15" />
+            </button>
+
+            <button
+              v-if="(message.streamStatus === 'interrupted' || message.streamStatus === 'stopped') && message.originalQuestion"
+              type="button"
+              class="action-btn"
+              title="重试"
+              @click="$emit('retry', message.originalQuestion)"
+            >
+              <RotateCcw :size="15" />
+            </button>
+
+            <button
+              v-if="!feedbackSubmitted"
+              type="button"
+              class="action-btn"
+              title="反馈"
+              @click="showFeedback = !showFeedback"
+            >
+              <ThumbsUp v-if="!showFeedback" :size="15" />
+              <ThumbsDown v-else :size="15" />
+            </button>
+
+            <span v-if="feedbackSubmitted" class="feedback-done">已评价</span>
+          </div>
+
+          <FeedbackControl
+            v-if="showFeedback && !feedbackSubmitted"
+            :disabled="!message.persisted || message.streamStatus !== 'completed'"
+            :submitted="false"
+            @submit="onFeedback"
+          />
+        </div>
+      </div>
+    </template>
   </article>
 </template>
 
 <style scoped>
 .message {
-  max-width: min(760px, 100%);
-  padding: var(--space-3) 0;
+  padding: var(--space-4) 0;
 }
 
-.message.user {
+.message + .message {
+  padding-top: 0;
+}
+
+/* ── Row layout ── */
+.msg-row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin-left: auto;
+  gap: var(--space-3);
+  max-width: 880px;
+  margin: 0 auto;
 }
 
-.message-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: 0.78rem;
+/* ── Avatar ── */
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
-.message-head strong {
+.bot-avatar {
+  background: linear-gradient(135deg, var(--color-action), color-mix(in srgb, var(--color-action) 60%, #4f46e5));
+  color: #fff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-action) 40%, transparent);
+}
+
+.user-avatar {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  box-shadow: 0 2px 8px rgb(99 102 241 / 35%);
+}
+
+.avatar-text {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+/* ── Message body ── */
+.msg-body {
+  min-width: 0;
+  flex: 1;
+}
+
+/* ── Label ── */
+.msg-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--color-text);
+  margin-bottom: 2px;
 }
 
-.stream-pill {
-  display: none;
-}
-
-.role-mark {
-  display: none;
-}
-
-.message-bubble {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  padding: var(--space-3) var(--space-4);
-}
-
+/* ── Text ── */
 .message-text {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.6;
+  line-height: 1.7;
+  font-size: 0.9375rem;
+  color: var(--color-text);
 }
 
-.message.user .message-bubble {
-  border-color: color-mix(in srgb, var(--color-action) 22%, var(--color-border));
-  background: #e9f6f2;
-  text-align: right;
-}
-
-.message.assistant .message-bubble {
-  box-shadow: 0 1px 0 rgb(15 23 42 / 4%);
-}
-
+/* ── Error ── */
 .message-error {
   color: var(--color-danger);
   margin-top: var(--space-2);
   font-size: 0.82rem;
 }
 
-/* Citations — inline expandable */
+/* ── Actions bar ── */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: var(--space-2);
+}
+
+.action-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color 120ms, background 120ms;
+}
+
+.action-btn:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.icon-copied {
+  color: var(--color-success);
+}
+
+.feedback-done {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  margin-left: var(--space-1);
+}
+
+/* ── Citations ── */
 .citations {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   margin-top: var(--space-3);
 }
@@ -177,40 +327,35 @@ function formatScore(score: number): string {
   gap: 4px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  background: var(--color-canvas);
-  color: var(--color-action);
-  font-size: 0.82rem;
-  font-weight: 600;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
   padding: 4px 10px;
   cursor: pointer;
+  transition: border-color 120ms, color 120ms;
 }
 
 .citation-chip:hover,
 .citation-chip.active {
-  background: color-mix(in srgb, var(--color-action) 10%, var(--color-canvas));
+  border-color: var(--color-action);
+  color: var(--color-action);
 }
 
 .citation-source {
-  color: var(--color-text-muted);
-  font-weight: 400;
-  max-width: 180px;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chevron {
-  color: var(--color-text-muted);
-  flex-shrink: 0;
+  opacity: 0.65;
 }
 
 .citation-detail {
   padding: var(--space-2) var(--space-3);
-  margin-top: 4px;
+  margin-top: var(--space-1);
   border-left: 2px solid var(--color-action);
-  background: color-mix(in srgb, var(--color-action) 4%, transparent);
+  background: var(--color-surface);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   color: var(--color-text-muted);
 }
 
@@ -227,17 +372,35 @@ function formatScore(score: number): string {
   font-weight: 600;
 }
 
-.retry-button {
-  display: inline-flex;
+/* ── Suggestions ── */
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   margin-top: var(--space-3);
-  min-height: 32px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.suggestions-label {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.suggestion-chip {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: 20px;
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--color-action);
   font-size: 0.82rem;
+  padding: 4px 14px;
   cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+}
+
+.suggestion-chip:hover {
+  background: color-mix(in srgb, var(--color-action) 8%, transparent);
+  border-color: var(--color-action);
 }
 </style>
