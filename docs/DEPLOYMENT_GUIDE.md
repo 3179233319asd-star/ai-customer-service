@@ -1,36 +1,36 @@
-# Deployment Guide
+# 部署指南
 
-## Planned Environments
+## 部署环境规划
 
-- Local development.
-- Docker Compose development.
-- Production deployment with external MySQL, persistent Chroma storage, and managed secrets.
+- 本地开发环境。
+- Docker Compose 开发环境。
+- 生产环境部署：使用外部 MySQL、持久化 Chroma 存储、托管密钥。
 
-Runtime configuration must come from environment variables.
+运行时配置必须通过环境变量注入。
 
-## Backend Runtime
+## 后端运行
 
-Install dependencies:
+安装依赖：
 
 ```bash
 python -m pip install -r backend/requirements.txt
 ```
 
-Run the API:
+启动 API 服务：
 
 ```bash
 python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
 ```
 
-For local development:
+本地开发模式（热重载）：
 
 ```bash
 python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
 ```
 
-## Required Backend Configuration
+## 必要的后端配置
 
-Core settings are loaded from environment variables or `.env`:
+核心配置从环境变量或 `.env` 文件加载：
 
 - `APP_NAME`
 - `APP_ENV`
@@ -39,15 +39,67 @@ Core settings are loaded from environment variables or `.env`:
 - `CORS_ORIGINS`
 - `JWT_SECRET_KEY`
 - `JWT_ALGORITHM`
+- `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`
+- `PASSWORD_HASH_SCHEME`
 - `MYSQL_HOST`
 - `MYSQL_PORT`
 - `MYSQL_DATABASE`
 - `MYSQL_USER`
 - `MYSQL_PASSWORD`
-- `DATABASE_URL`
+- `DATABASE_URL`（覆盖以上 MySQL 组件配置）
 
-Production deployments must replace placeholder secrets from `.env.example`, especially `JWT_SECRET_KEY`, database credentials, LLM keys, and embedding keys.
+LLM 和 Embedding 配置：
 
-## Health Check
+- `LLM_PROVIDER`
+- `LLM_MODEL`
+- `LLM_API_BASE`
+- `LLM_API_KEY`
+- `LLM_TIMEOUT_SECONDS`
+- `LLM_MAX_TOKENS`
+- `LLM_TEMPERATURE`
+- `EMBEDDING_PROVIDER`
+- `EMBEDDING_MODEL`
+- `EMBEDDING_API_BASE`
+- `EMBEDDING_API_KEY`
+- `EMBEDDING_BATCH_SIZE`
+- `EMBEDDING_TIMEOUT_SECONDS`
 
-Use `GET /api/v1/health` for load balancer and deployment checks. The endpoint returns `degraded` when the API process is alive but MySQL is unavailable.
+向量库配置：
+
+- `VECTOR_STORE_PROVIDER`
+- `CHROMA_HOST`
+- `CHROMA_PORT`
+- `CHROMA_PERSIST_DIRECTORY`
+- `CHROMA_COLLECTION_NAME`
+
+RAG 参数：
+
+- `RAG_TOP_K`
+- `RAG_SIMILARITY_THRESHOLD`
+- `RAG_MAX_CONTEXT_TOKENS`
+- `RAG_HISTORY_TURNS`
+- `RAG_CHUNK_SIZE`
+- `RAG_CHUNK_OVERLAP`
+- `RAG_ROUTE_TOP_K`
+- `RAG_ROUTE_THRESHOLD`
+
+用量限制：
+
+- `MAX_QUESTION_LENGTH`
+- `DAILY_QUESTION_LIMIT`
+- `SSE_HEARTBEAT_SECONDS`
+- `SSE_STREAM_TIMEOUT_SECONDS`
+- `UPLOAD_DIRECTORY`
+- `MAX_UPLOAD_SIZE_MB`
+- `ALLOWED_UPLOAD_EXTENSIONS`
+
+日志配置：
+
+- `LOG_LEVEL`
+- `LOG_JSON`
+
+生产环境部署必须替换 `.env.example` 中的占位密钥，尤其是 `JWT_SECRET_KEY`、数据库凭据、LLM 密钥和 Embedding 密钥。
+
+## 健康检查
+
+使用 `GET /api/v1/health` 进行负载均衡器和部署检查。当 API 进程存活但 MySQL 不可用时，该端点返回 `degraded`。

@@ -22,8 +22,8 @@
 
 ```
 POST /chat → 配额检查 → 写用户消息
-→ 检索 → 构建Prompt → LLM生成
-→ 写助手消息(含citations/token/retrieval_snapshot)
+→ 意图分类 → 检索（闲聊跳过） → 构建Prompt → LLM生成
+→ 生成suggestions → 写助手消息(含citations/token/intent/retrieval_snapshot)
 → 更新会话时间 → 提交事务 → 返回JSON
 ```
 
@@ -31,8 +31,10 @@ POST /chat → 配额检查 → 写用户消息
 
 ```
 POST /chat/stream → 配额检查 → 写用户消息
-→ 检索 → 构建Prompt
-→ SSE: metadata{citations} → delta{content} ×N → done{usage}
+→ 意图分类 → 检索（闲聊跳过） → 构建Prompt
+→ SSE: metadata{citations, intent} → delta{content} ×N
+→ LLM生成suggestions → 写助手消息+intent
+→ SSE: done{usage, intent, suggestions}
 → 中途失败：回滚事务
 ```
 
@@ -46,3 +48,5 @@ POST /chat/stream → 配额检查 → 写用户消息
 | `RAG_HISTORY_TURNS` | 6 | 携带最近对话轮数 |
 | `RAG_CHUNK_SIZE` | 800 | 文本切分块大小 |
 | `RAG_CHUNK_OVERLAP` | 120 | 块间重叠字符数 |
+| `RAG_ROUTE_TOP_K` | 3 | 知识库路由返回数量 |
+| `RAG_ROUTE_THRESHOLD` | 0.3 | 知识库路由相似度阈值 |

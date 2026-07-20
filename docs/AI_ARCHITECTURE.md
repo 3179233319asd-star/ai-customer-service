@@ -11,12 +11,14 @@
 | 文档解析 | `ai/parsers/document_parser.py` | 提取 txt/md/pdf 文件文本 |
 | 文本切分 | `ai/chunking/text_chunker.py` | 将长文本切分为重叠段落，保留 Markdown 标题元数据 |
 | 向量化 | `ai/embeddings/` | 批量文本 Embedding，支持 OpenAI-compatible 和火山引擎多模态接口 |
-| 向量存储 | `ai/vector_store/` | Chroma 向量库适配器，支持内存模式用于测试 |
+| 向量存储 | `ai/vector_store/` | Chroma 向量库适配器，支持内存模式用于测试；每个知识库对应独立 collection |
 | 知识检索 | `ai/retrieval/retriever.py` | 向量搜索 + MySQL 用户隔离校验 + 相似度过滤 |
 | Prompt 构建 | `ai/prompts/prompt_builder.py` | 分段组装 System/Business/Context/History/User Prompt |
+| 意图识别 | `ai/intent/classifier.py` | 问答前进行意图分类（闲聊/售后等），闲聊类跳过检索 |
 | LLM 调用 | `ai/llm/` | 封装 OpenAI-compatible Chat Completions API，支持流式和非流式 |
-| 回答编排 | `services/rag_answer_service.py` | 串联检索→Prompt→LLM，输出回答文本或 SSE 事件流 |
-| 对话服务 | `services/chat_service.py` | 会话级事务编排：配额检查、消息持久化、用量统计 |
+| 回答编排 | `services/rag_answer_service.py` | 串联意图识别→检索→Prompt→LLM→suggestions，输出回答或 SSE 事件流 |
+| 对话服务 | `services/chat_service.py` | 会话级事务编排：配额检查、消息持久化、intent 存储、用量统计 |
+| 知识库管理 | `services/knowledge_base_service.py` | 知识库 CRUD、默认知识库自动创建、文档计数修复 |
 
 ---
 
@@ -30,24 +32,28 @@ flowchart TD
     C -->|超限| C1[返回 429 限流]
     C -->|通过| D[加载最近 N 轮历史消息]
     D --> E[持久化用户消息]
-    E --> F[向量化用户问题]
-    F --> G[向量数据库相似性搜索]
-    G --> H{相似度阈值过滤}
-    H -->|低于阈值| H1[标记检索空结果]
-    H -->|通过| I[MySQL 回查：确认 chunk 归属当前用户<br/>且文档状态为 ready，未被删除]
-    I --> J[Top-K 排序，构建引用元数据]
-    J --> K[Prompt 构建]
-    H1 --> K
-    K --> L{调用 LLM}
-    L -->|非流式| M1[生成完整回答]
-    L -->|流式 SSE| M2[逐 token 生成]
-    M1 --> N[持久化助手消息（含引用、token 用量）]
-    M2 --> O[SSE delta 事件逐字推送前端]
-    O --> P[汇总文本 → 持久化助手消息]
-    P --> Q[SSE done 事件]
-    N --> R[更新会话时间 + 日用量计数]
-    Q --> R
-    R --> S[返回回答给用户]
+    E --> F{意图分类}
+    F -->|闲聊/跳过检索| F1[检索空结果]
+    F -->|正常提问| G[向量化用户问题]
+    G --> H[向量数据库相似性搜索]
+    H --> I{相似度阈值过滤}
+    I -->|低于阈值| I1[标记检索空结果]
+    I -->|通过| J[MySQL 回查：确认 chunk 归属当前用户<br/>且文档状态为 ready，未被删除]
+    J --> K[Top-K 排序，构建引用元数据]
+    K --> L[Prompt 构建]
+    F1 --> L
+    I1 --> L
+    L --> M{调用 LLM}
+    M -->|非流式| N1[生成完整回答]
+    M -->|流式 SSE| N2[逐 token 生成]
+    N1 --> O[LLM 生成追问建议]
+    N2 --> P[SSE delta 事件逐字推送前端]
+    P --> Q[汇总文本 → LLM 生成追问建议]
+    Q --> R[SSE done 事件<br/>含意图 + 追问建议]
+    O --> S[持久化助手消息（含引用、token 用量、意图）]
+    R --> S
+    S --> T[更新会话时间 + 日用量计数]
+    T --> U[返回回答给用户]
 ```
 
 ---
@@ -60,18 +66,19 @@ flowchart LR
     B --> C[计算 SHA-256 内容哈希]
     C --> D{该用户已有相同哈希?}
     D -->|是| D1[返回 409 重复]
-    D -->|否| E[存储至本地文件系统]
-    E --> F[创建 knowledge_documents 行 → 状态: parsing]
-    F --> G[DocumentParser 提取文本]
-    G -->|失败| G1[标记 failed + error_message]
-    G -->|成功| H[TextChunker 重叠切分<br/>保留 Markdown 标题元数据]
-    H --> I[写入 knowledge_chunks 行]
-    I --> J[标记文档 parsed]
-    J --> K[批量 Embedding 向量化]
-    K -->|失败| K1[保留 chunk → 标记文档 failed]
-    K -->|成功| L[Chroma 向量库写入]
-    L -->|失败| L1[保留 chunk → 标记文档 failed]
-    L -->|成功| M[更新 chunk.vector_id<br/>标记文档 ready]
+    D -->|否| E[解析目标知识库<br/>未指定则使用默认知识库]
+    E --> F[存储至本地文件系统]
+    F --> G[创建 knowledge_documents 行 → 状态: 解析中]
+    G --> H[DocumentParser 提取文本]
+    H -->|失败| H1[标记失败 + 记录错误信息]
+    H -->|成功| I[TextChunker 重叠切分<br/>保留 Markdown 标题元数据]
+    I --> J[写入 knowledge_chunks 行]
+    J --> K[标记文档已解析]
+    K --> L[批量 Embedding 向量化]
+    L -->|失败| L1[保留分块 → 标记文档失败]
+    L -->|成功| M[Chroma 向量库写入<br/>集合名称 = 知识库 collection_name]
+    M -->|失败| M1[保留分块 → 标记文档失败]
+    M -->|成功| N[更新分块 vector_id<br/>标记文档就绪 → 增加知识库文档计数]
 ```
 
 ### 关键设计决策
@@ -190,10 +197,11 @@ flowchart LR
 ### 4. 用户隔离
 
 ```
-场景：用户 A 上传的文档不应被用户 B 的提问检索到
+场景：用户 A 上传的知识库文档不应被用户 B 的提问检索到
 策略：
-  - 向量检索后，通过 knowledge_chunks JOIN knowledge_documents 回查 MySQL
-  - 过滤条件：document.uploaded_by = current_user AND deleted_at IS NULL AND status = 'ready'
+  - 向量库按知识库 collection_name 隔离，每个知识库对应独立的 Chroma collection
+  - 向量检索后，通过 knowledge_chunks JOIN knowledge_documents JOIN knowledge_bases 回查 MySQL
+  - 过滤条件：kb.user_id = current_user AND document.deleted_at IS NULL AND document.status = 'ready'
   - 向量库仅做语义匹配，权限控制完全在 MySQL 层实现
 ```
 
@@ -213,28 +221,32 @@ sequenceDiagram
     B->>B: JWT 鉴权 + 参数校验
     B->>B: 每日配额检查
     B->>D: 写入用户消息
+    B->>I: 意图分类
+    I-->>B: IntentResult (闲聊则跳过检索)
     B->>R: 检索相关知识片段
     R-->>B: 返回 RetrievalSnapshot
     B->>B: 构建 Prompt
-    B-->>F: event: metadata {citations, model}
+    B-->>F: event: metadata {citations, model, intent, retrieval_snapshot}
     B->>L: 流式 Chat Completions
     L-->>B: chunk 1
     B-->>F: event: delta {content}
     L-->>B: chunk 2
     B-->>F: event: delta {content}
     L-->>B: chunk N (finish)
-    B->>D: 持久化助手消息 + 更新用量
-    B-->>F: event: done {message_uuid, usage}
+    B->>L: 生成追问建议
+    L-->>B: 追问建议列表
+    B->>D: 持久化助手消息 + 意图 + 更新用量
+    B-->>F: event: done {message_uuid, usage, intent, suggestions}
 ```
 
 ### SSE 事件类型
 
 | 事件 | 说明 | 触发时机 |
 |------|------|----------|
-| `metadata` | 模型名、引用列表、检索快照、用户消息 UUID | 检索和 Prompt 构建完成后 |
+| `metadata` | 模型名、引用列表、检索快照、用户消息 UUID、意图分类结果 | 检索和 Prompt 构建完成后 |
 | `delta` | 助手回答片段 | LLM 每输出一个 token |
 | `heartbeat` | 心跳保活（15s 间隔） | 长回答时防止连接超时 |
-| `done` | 最终消息 UUID、token 用量、finish_reason | 消息持久化并提交事务后 |
+| `done` | 最终消息 UUID、token 用量、finish_reason、citations、retrieval_snapshot、intent、suggestions | 消息持久化并提交事务后 |
 | `error` | 错误码和描述 | 任何环节失败时，事务回滚 |
 
 ### 错误与回滚策略
@@ -250,9 +262,9 @@ sequenceDiagram
 
 ---
 
-## 意图识别（加分项，已实现）
+## 意图识别（已实现）
 
-在调用 LLM 前，对用户问题进行意图分类，支持以下类别：
+在调用 LLM 前，通过 `IntentClassifier`（`ai/intent/classifier.py`）对用户问题进行意图分类。分类器通过 LLM 调用完成，支持以下类别：
 
 | 意图 | 示例 |
 |------|------|
@@ -261,7 +273,18 @@ sequenceDiagram
 | 投诉 | "你们的服务太差了" |
 | 闲聊 | "今天天气怎么样" |
 
-意图分类通过 `PromptBuilder` 中的 Business Prompt 动态注入，同时回传至 `ChatService` 存入 `messages.retrieval_snapshot` 的 `intent` 字段。
+意图分类结果会影响后续流程：
+- **闲聊类意图**默认跳过 RAG 检索，直接由 LLM 回答，减少不必要的向量搜索开销。
+- 意图结果以 JSON 存入 `messages.metadata` 字段，同时通过 SSE `metadata` 和 `done` 事件回传前端。
+- Business Prompt 中动态注入意图相关的引导指令。
+
+## Follow-up Suggestions（已实现）
+
+每次回答生成后，`RagAnswerService` 会额外调用一次 LLM（低 temperature），基于最近对话历史生成 2-3 条追问建议：
+
+- Suggestions 在 SSE `done` 事件中作为 `suggestions` 字段返回。
+- 非流式回答的 `RagAnswerResult` 同样包含 `suggestions` 字段。
+- 生成失败（如 LLM 超时）时静默降级，返回空数组。
 
 ---
 

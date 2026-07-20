@@ -1,8 +1,8 @@
-# API Documentation
+# API 文档
 
-## Response Envelope
+## 响应封装
 
-All JSON APIs return a standard response envelope:
+所有 JSON API 返回标准响应封装：
 
 ```json
 {
@@ -14,7 +14,7 @@ All JSON APIs return a standard response envelope:
 }
 ```
 
-Error responses use the same shape:
+错误响应使用相同结构：
 
 ```json
 {
@@ -26,19 +26,19 @@ Error responses use the same shape:
 }
 ```
 
-The `X-Trace-Id` response header matches the body `trace_id`. Clients may send `X-Trace-Id`; otherwise the backend generates one.
+`X-Trace-Id` 响应头与响应体中的 `trace_id` 一致。客户端可以发送 `X-Trace-Id`；否则后端会自动生成。
 
-## Authentication
+## 身份认证
 
-Protected routes require a JWT bearer token:
+受保护的路由需要 JWT Bearer Token：
 
 ```http
 Authorization: Bearer <access_token>
 ```
 
-The backend validates the token with `JWT_SECRET_KEY` and `JWT_ALGORITHM`. Protected user endpoints also resolve the JWT `sub` claim to an active `users.uuid` row.
+后端使用 `JWT_SECRET_KEY` 和 `JWT_ALGORITHM` 校验 Token。受保护的用户端点还会将 JWT `sub` 声明解析为有效的 `users.uuid` 行。
 
-Public routes:
+公开路由：
 
 - `GET /api/v1/health`
 - `POST /api/v1/auth/register`
@@ -47,13 +47,13 @@ Public routes:
 - `GET /openapi.json`
 - `GET /redoc`
 
-Password storage uses bcrypt over a SHA-256 pre-hash. Plain text passwords and password hashes are never returned by the API.
+密码使用 bcrypt 对 SHA-256 预哈希进行加密。API 绝不会返回明文密码或密码哈希。
 
 ### POST `/api/v1/auth/register`
 
-Registers a customer account and returns an access token.
+注册客户账户并返回访问 Token。
 
-Request:
+请求：
 
 ```json
 {
@@ -63,7 +63,7 @@ Request:
 }
 ```
 
-Success response: `201 Created`
+成功响应：`201 Created`
 
 ```json
 {
@@ -88,16 +88,16 @@ Success response: `201 Created`
 }
 ```
 
-Errors:
+错误：
 
-- `409 USER_ALREADY_EXISTS`: email already exists.
-- `422 VALIDATION_ERROR`: invalid email, password shorter than 8 characters, or invalid field type.
+- `409 USER_ALREADY_EXISTS`：邮箱已存在。
+- `422 VALIDATION_ERROR`：无效邮箱、密码少于 8 个字符或字段类型无效。
 
 ### POST `/api/v1/auth/login`
 
-Authenticates an existing active user and returns an access token.
+验证已有活跃用户并返回访问 Token。
 
-Request:
+请求：
 
 ```json
 {
@@ -106,7 +106,7 @@ Request:
 }
 ```
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -131,16 +131,16 @@ Success response: `200 OK`
 }
 ```
 
-Errors:
+错误：
 
-- `401 INVALID_CREDENTIALS`: email or password is wrong. The API intentionally does not reveal which field failed.
-- `403 USER_NOT_ACTIVE`: account is locked, disabled, deleted, or soft-deleted.
+- `401 INVALID_CREDENTIALS`：邮箱或密码错误。API 有意不透露具体是哪个字段出错。
+- `403 USER_NOT_ACTIVE`：账户被锁定、禁用、删除或软删除。
 
 ### POST `/api/v1/auth/logout`
 
-Acknowledges logout for stateless JWT authentication. The current schema does not include a token revocation table, so clients must discard the token.
+确认无状态 JWT 认证的登出操作。当前数据库结构不包含 Token 吊销表，因此客户端必须自行丢弃 Token。
 
-Success response:
+成功响应：
 
 ```json
 {
@@ -157,9 +157,9 @@ Success response:
 
 ### GET `/api/v1/users/me`
 
-Returns the authenticated user's profile.
+返回当前认证用户的个人资料。
 
-Success response:
+成功响应：
 
 ```json
 {
@@ -183,13 +183,13 @@ Success response:
 
 ### GET `/api/v1/users/me/daily-usage`
 
-Returns the authenticated user's daily usage counters. If no row exists for the date, counters are returned as zero.
+返回当前认证用户的每日用量计数器。如果当天没有对应记录，计数器以零值返回。
 
-Optional query:
+可选查询参数：
 
-- `usage_date`: ISO date such as `2026-07-17`; defaults to today.
+- `usage_date`：ISO 日期，如 `2026-07-17`；默认值为今天。
 
-Success response:
+成功响应：
 
 ```json
 {
@@ -214,15 +214,15 @@ Success response:
 }
 ```
 
-## Sessions
+## 会话
 
-All session endpoints require `Authorization: Bearer <access_token>`. Sessions are always scoped to the authenticated user. A session UUID owned by another user is returned as `404 SESSION_NOT_FOUND` to avoid leaking existence.
+所有会话端点都需要 `Authorization: Bearer <access_token>`。会话始终限定为当前认证用户所有。属于其他用户的会话 UUID 将返回 `404 SESSION_NOT_FOUND`，以避免泄露会话存在信息。
 
 ### POST `/api/v1/sessions`
 
-Creates a conversation session.
+创建对话会话。
 
-Request:
+请求：
 
 ```json
 {
@@ -231,7 +231,7 @@ Request:
 }
 ```
 
-Success response: `201 Created`
+成功响应：`201 Created`
 
 ```json
 {
@@ -254,21 +254,21 @@ Success response: `201 Created`
 }
 ```
 
-Validation:
+验证规则：
 
-- `channel`: one of `web`, `api`, `admin`, or `integration`; defaults to `web`.
-- `title`: optional, trimmed, maximum 255 characters; blank becomes `null`.
+- `channel`：可选值 `web`、`api`、`admin` 或 `integration`；默认值为 `web`。
+- `title`：可选，去除首尾空格，最大 255 个字符；空白字符串将变为 `null`。
 
 ### GET `/api/v1/sessions`
 
-Lists the authenticated user's non-deleted sessions ordered by latest activity, then newest id.
+按最新活动时间排序，列出当前认证用户所有未删除的会话，相同活动时间则按最新 ID 排序。
 
-Optional query:
+可选查询参数：
 
-- `limit`: integer from 1 to 100; defaults to 20.
-- `offset`: integer greater than or equal to 0; defaults to 0.
+- `limit`：1 到 100 的整数；默认值为 20。
+- `offset`：大于等于 0 的整数；默认值为 0。
 
-Success response:
+成功响应：
 
 ```json
 {
@@ -298,17 +298,17 @@ Success response:
 
 ### GET `/api/v1/sessions/{session_uuid}`
 
-Returns one owned session and its messages in chronological order.
+返回指定拥有的会话及其所有消息（按时间顺序排列）。
 
-Errors:
+错误：
 
-- `404 SESSION_NOT_FOUND`: session does not exist, is deleted, or belongs to another user.
+- `404 SESSION_NOT_FOUND`：会话不存在、已删除或属于其他用户。
 
 ### POST `/api/v1/sessions/{session_uuid}/messages`
 
-Persists a user-authored message in an owned session. This endpoint does not run RAG generation, retrieval, or stream an assistant response.
+将用户编写的消息持久化到拥有的会话中。此端点不执行 RAG 生成、检索或流式响应。
 
-Request:
+请求：
 
 ```json
 {
@@ -317,7 +317,7 @@ Request:
 }
 ```
 
-Success response: `201 Created`
+成功响应：`201 Created`
 
 ```json
 {
@@ -344,16 +344,16 @@ Success response: `201 Created`
 }
 ```
 
-Validation:
+验证规则：
 
-- `role`: currently only `user` is accepted for direct writes.
-- `content`: trimmed, required, maximum 20000 characters.
+- `role`：目前仅接受 `user` 进行直接写入。
+- `content`：去除首尾空格，必填，最大 20000 个字符。
 
 ### POST `/api/v1/sessions/{session_uuid}/chat`
 
-Creates one non-streaming RAG chat turn in an owned session. The backend persists the user question, retrieves knowledge, builds a structured prompt, calls the configured LLM, persists the assistant answer with audit metadata, updates `last_message_at`, and commits once. If answer generation fails, the transaction rolls back so the session does not retain an unanswered user message.
+在拥有的会话中创建一个非流式 RAG 对话轮次。后端会持久化用户问题、检索知识、构建结构化提示词、调用配置的 LLM、持久化带有审计元数据的助手回答、更新 `last_message_at`，然后一次性提交。如果答案生成失败，事务将回滚，会话不会保留未回答的用户消息。
 
-Request:
+请求：
 
 ```json
 {
@@ -361,7 +361,7 @@ Request:
 }
 ```
 
-Success response: `201 Created`
+成功响应：`201 Created`
 
 ```json
 {
@@ -412,18 +412,18 @@ Success response: `201 Created`
 }
 ```
 
-Errors:
+错误：
 
-- `404 SESSION_NOT_FOUND`: session does not exist, is deleted, or belongs to another user.
-- `429 DAILY_LIMIT_EXCEEDED`: authenticated user has reached `DAILY_QUESTION_LIMIT`.
-- `422 VALIDATION_ERROR`: `content` is blank, missing, or longer than configured `MAX_QUESTION_LENGTH` characters. The default assignment limit is 500 characters.
-- `503 SERVICE_UNAVAILABLE`: retrieval, embedding, vector store, LLM, or database persistence failed.
+- `404 SESSION_NOT_FOUND`：会话不存在、已删除或属于其他用户。
+- `429 DAILY_LIMIT_EXCEEDED`：认证用户已达到 `DAILY_QUESTION_LIMIT` 限制。
+- `422 VALIDATION_ERROR`：`content` 为空、缺失或超过配置的 `MAX_QUESTION_LENGTH` 字符数。默认限制为 500 个字符。
+- `503 SERVICE_UNAVAILABLE`：检索、嵌入、向量存储、LLM 或数据库持久化失败。
 
 ### POST `/api/v1/sessions/{session_uuid}/chat/stream`
 
-Creates one streaming RAG chat turn in an owned session. The response is `text/event-stream`. The backend saves the user message, streams assistant deltas, then persists the final assistant message with model name, token usage, finish reason, citations, and retrieval snapshot before emitting `done`.
+在拥有的会话中创建一个流式 RAG 对话轮次。响应格式为 `text/event-stream`。后端保存用户消息、流式传输助手增量内容，然后在发出 `done` 事件之前持久化最终的助手消息（包含模型名称、Token 用量、完成原因、引用和检索快照）。
 
-Request:
+请求：
 
 ```json
 {
@@ -431,7 +431,7 @@ Request:
 }
 ```
 
-Response headers:
+响应头：
 
 ```http
 Content-Type: text/event-stream
@@ -440,11 +440,11 @@ Connection: keep-alive
 X-Accel-Buffering: no
 ```
 
-Event sequence:
+事件序列：
 
 ```text
 event: metadata
-data: {"retry":3000,"user_message_uuid":"user-message-uuid","model_name":"qwen-plus","citations":[{"citation_id":"C1","original_filename":"refund-policy.txt"}],"retrieval_snapshot":{"returned_count":1}}
+data: {"retry":3000,"user_message_uuid":"user-message-uuid","model_name":"qwen-plus","citations":[{"citation_id":"C1","original_filename":"refund-policy.txt"}],"retrieval_snapshot":{"returned_count":1},"intent":{"intent":"product_inquiry","confidence":0.95,"skipped_retrieval":false}}
 
 event: delta
 data: {"content":"Refunds are "}
@@ -453,41 +453,41 @@ event: delta
 data: {"content":"available within 30 days. [C1]"}
 
 event: done
-data: {"assistant_message_uuid":"assistant-message-uuid","model_name":"qwen-plus","prompt_tokens":1200,"completion_tokens":80,"finish_reason":"stop","citations":[{"citation_id":"C1"}],"retrieval_snapshot":{"returned_count":1}}
+data: {"assistant_message_uuid":"assistant-message-uuid","model_name":"qwen-plus","prompt_tokens":1200,"completion_tokens":80,"finish_reason":"stop","citations":[{"citation_id":"C1"}],"retrieval_snapshot":{"returned_count":1},"intent":{"intent":"product_inquiry","confidence":0.95,"skipped_retrieval":false},"suggestions":["退款需要多长时间？","退货的运费谁承担？"]}
 ```
 
-Error event:
+错误事件：
 
 ```text
 event: error
 data: {"code":"ServiceUnavailable","message":"Chat stream failed."}
 ```
 
-Streaming semantics:
+流式语义：
 
-- `metadata`: emitted after ownership validation, user-message creation, retrieval, and prompt preparation.
-- `delta`: emitted for each assistant content fragment.
-- `heartbeat`: reserved protocol event for long-running streams and retry-aware clients.
-- `done`: emitted only after the assistant message is persisted and the transaction commits.
-- `error`: emitted when a stream failure reaches the API generator. Service-layer failures roll back the transaction so the session does not retain an unanswered user message.
+- `metadata`：在所有权验证、用户消息创建、检索和提示词准备之后发出。
+- `delta`：每个助手内容片段发出一次。
+- `heartbeat`：为长时间运行的流和具备重试能力的客户端保留的协议事件。
+- `done`：仅在助手消息持久化且事务提交后发出。
+- `error`：当流式失败传递到 API 生成器时发出。服务层失败将回滚事务，会话不会保留未回答的用户消息。
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token before streaming starts.
-- `404 SESSION_NOT_FOUND`: session does not exist, is deleted, or belongs to another user.
-- `429 DAILY_LIMIT_EXCEEDED`: authenticated user has reached `DAILY_QUESTION_LIMIT`.
-- `422 VALIDATION_ERROR`: `content` is blank, missing, or longer than configured `MAX_QUESTION_LENGTH` characters. The default assignment limit is 500 characters.
-- `503 SERVICE_UNAVAILABLE`: retrieval, embedding, vector store, LLM streaming, timeout, disconnect, or database persistence failed.
+- `401 AUTHENTICATION_REQUIRED`：流式开始前缺少或无效的 Bearer Token。
+- `404 SESSION_NOT_FOUND`：会话不存在、已删除或属于其他用户。
+- `429 DAILY_LIMIT_EXCEEDED`：认证用户已达到 `DAILY_QUESTION_LIMIT` 限制。
+- `422 VALIDATION_ERROR`：`content` 为空、缺失或超过配置的 `MAX_QUESTION_LENGTH` 字符数。默认限制为 500 个字符。
+- `503 SERVICE_UNAVAILABLE`：检索、嵌入、向量存储、LLM 流式、超时、断开连接或数据库持久化失败。
 
-## Feedback
+## 反馈
 
-All feedback endpoints require `Authorization: Bearer <access_token>`. Feedback can only be submitted for assistant messages in sessions owned by the authenticated user.
+所有反馈端点都需要 `Authorization: Bearer <access_token>`。只能对认证用户所属会话中的助手消息提交反馈。
 
 ### POST `/api/v1/messages/{message_uuid}/feedback`
 
-Creates feedback for one owned assistant message. Feedback may target the whole answer or one stored citation by passing `citation_id`.
+为一条拥有的助手消息创建反馈。反馈可以针对整个答案，也可以通过传递 `citation_id` 针对某条已存储的引用。
 
-Request:
+请求：
 
 ```json
 {
@@ -498,7 +498,7 @@ Request:
 }
 ```
 
-Valid categories:
+有效分类：
 
 - `helpful`
 - `not_helpful`
@@ -507,7 +507,7 @@ Valid categories:
 - `missing_citation`
 - `other`
 
-Success response: `201 Created`
+成功响应：`201 Created`
 
 ```json
 {
@@ -530,7 +530,7 @@ Success response: `201 Created`
 }
 ```
 
-Citation-specific feedback stores a snapshot copied from the assistant message's `citations` array:
+针对特定引用的反馈会存储从助手消息的 `citations` 数组中复制的快照：
 
 ```json
 {
@@ -540,34 +540,35 @@ Citation-specific feedback stores a snapshot copied from the assistant message's
 }
 ```
 
-Errors:
+错误：
 
-- `400 FEEDBACK_CITATION_NOT_FOUND`: `citation_id` is not present on the assistant message.
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `404 MESSAGE_NOT_FOUND`: message does not exist, is not an assistant message, or belongs to another user.
-- `409 FEEDBACK_ALREADY_EXISTS`: current user already submitted feedback for this message target.
-- `422 VALIDATION_ERROR`: invalid rating, category, comment, or citation field.
+- `400 FEEDBACK_CITATION_NOT_FOUND`：`citation_id` 在助手消息中不存在。
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `404 MESSAGE_NOT_FOUND`：消息不存在、不是助手消息或属于其他用户。
+- `409 FEEDBACK_ALREADY_EXISTS`：当前用户已对此消息目标提交过反馈。
+- `422 VALIDATION_ERROR`：无效的评分、分类、评论或引用字段。
 
-## Knowledge Base
+## 知识库
 
-All knowledge endpoints require `Authorization: Bearer <access_token>`. Uploaded documents are scoped to the authenticated user. Duplicate detection compares SHA-256 content hashes only within that user's non-deleted, non-failed knowledge documents.
+所有知识库端点都需要 `Authorization: Bearer <access_token>`。上传的文档限定为认证用户所有。重复检测仅在该用户未删除、未失败的知识文档范围内比较 SHA-256 内容哈希。
 
 ### POST `/api/v1/knowledge/documents`
 
-Uploads, stores, parses, chunks, embeds, and indexes a knowledge-base document.
+上传、存储、解析、分块、嵌入并索引知识库文档。
 
-Request:
+请求：
 
 ```http
 Content-Type: multipart/form-data
 Authorization: Bearer <access_token>
 ```
 
-Multipart fields:
+多部分表单字段：
 
-- `file`: required upload file. Supported extensions are `.txt`, `.md`, and `.pdf`.
+- `file`：必填上传文件。支持扩展名为 `.txt`、`.md` 和 `.pdf`。
+- `knowledge_base_uuid`：可选表单字段。提供时，文档将被添加到该知识库；否则使用用户的默认知识库（如不存在则自动创建）。
 
-Success response: `201 Created`
+成功响应：`201 Created`
 
 ```json
 {
@@ -588,6 +589,7 @@ Success response: `201 Created`
       "chunk_count": 3,
       "parser_version": "manual-parser-v1",
       "error_message": null,
+      "knowledge_base_uuid": "kb-uuid",
       "created_at": "2026-07-17T14:20:00",
       "updated_at": "2026-07-17T14:20:00",
       "processed_at": "2026-07-17T14:20:00",
@@ -611,23 +613,23 @@ Success response: `201 Created`
 }
 ```
 
-Errors:
+错误：
 
-- `400 KNOWLEDGE_FILE_REQUIRED`: missing filename or empty content.
-- `400 KNOWLEDGE_FILE_TYPE_NOT_ALLOWED`: extension is not in `ALLOWED_UPLOAD_EXTENSIONS`.
-- `400 KNOWLEDGE_FILE_TOO_LARGE`: upload exceeds `MAX_UPLOAD_SIZE_MB`.
-- `400 KNOWLEDGE_PARSE_FAILED`: text could not be extracted; the failed document summary is returned in `data.document`.
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `409 KNOWLEDGE_DOCUMENT_DUPLICATE`: same active content hash already exists for the current user; the existing document summary is returned in `data.document`.
-- `503 SERVICE_UNAVAILABLE`: embedding generation, vector indexing, storage, or database persistence failed; indexing failures return the failed document summary in `data.document`.
+- `400 KNOWLEDGE_FILE_REQUIRED`：缺少文件名或内容为空。
+- `400 KNOWLEDGE_FILE_TYPE_NOT_ALLOWED`：扩展名不在 `ALLOWED_UPLOAD_EXTENSIONS` 列表中。
+- `400 KNOWLEDGE_FILE_TOO_LARGE`：上传文件超过 `MAX_UPLOAD_SIZE_MB` 限制。
+- `400 KNOWLEDGE_PARSE_FAILED`：无法提取文本；失败的文档摘要通过 `data.document` 返回。
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `409 KNOWLEDGE_DOCUMENT_DUPLICATE`：当前用户的相同活跃内容哈希已存在；已有文档摘要通过 `data.document` 返回。
+- `503 SERVICE_UNAVAILABLE`：嵌入生成、向量索引、存储或数据库持久化失败；索引失败时通过 `data.document` 返回失败的文档摘要。
 
 ### DELETE `/api/v1/knowledge/documents/{document_uuid}`
 
-Deletes a knowledge-base document from active retrieval. Requires administrator role.
+从活跃检索中删除知识库文档。需要管理员角色。
 
-Authorization: `Bearer <admin_token>` (user must have `role: "admin"`).
+授权：`Bearer <admin_token>`（用户必须具备 `role: "admin"`）。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -653,30 +655,30 @@ Success response: `200 OK`
 }
 ```
 
-Deletion semantics:
+删除语义：
 
-- The document and chunks are soft-deleted with `deleted_at`.
-- Vector records are removed from the configured vector store.
-- The uploaded file at `storage_path` is retained for audit.
-- Duplicate detection ignores deleted documents, so the same content can be uploaded again.
+- 文档和分块通过设置 `deleted_at` 进行软删除。
+- 向量记录从配置的向量存储中移除。
+- `storage_path` 处的上传文件保留用于审计。
+- 重复检测会忽略已删除的文档，因此相同内容可以再次上传。
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `403 PERMISSION_DENIED`: user does not have administrator role.
-- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist or is already deleted.
-- `503 SERVICE_UNAVAILABLE`: vector cleanup or database persistence failed.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `403 PERMISSION_DENIED`：用户不具有管理员角色。
+- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`：文档不存在或已被删除。
+- `503 SERVICE_UNAVAILABLE`：向量清理或数据库持久化失败。
 
 ### GET `/api/v1/knowledge/documents`
 
-Lists knowledge documents owned by the current user, ordered newest first.
+列出当前用户拥有的知识文档，按最新优先排序。
 
-Optional query:
+可选查询参数：
 
-- `offset`: integer >= 0; defaults to 0.
-- `limit`: integer 1-100; defaults to 20.
+- `offset`：大于等于 0 的整数；默认值为 0。
+- `limit`：1-100 的整数；默认值为 20。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -694,6 +696,7 @@ Success response: `200 OK`
         "status": "ready",
         "chunk_count": 3,
         "error_message": null,
+        "knowledge_base_uuid": "kb-uuid",
         "created_at": "2026-07-17T14:20:00",
         "updated_at": "2026-07-17T14:20:00",
         "processed_at": "2026-07-17T14:20:00"
@@ -707,18 +710,18 @@ Success response: `200 OK`
 }
 ```
 
-- List payloads omit chunk details, `stored_filename`, `storage_path`, `content_hash`, and `parser_version`.
-- Deleted documents are excluded from the list.
+- 列表响应省略了分块详情、`stored_filename`、`storage_path`、`content_hash` 和 `parser_version`。
+- 已删除的文档不会出现在列表中。
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
 
 ### GET `/api/v1/knowledge/documents/{document_uuid}`
 
-Returns a single knowledge document with full detail including its chunks, owner-only.
+返回单个知识文档及其完整详情（包括分块信息），仅限文档所有者。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -739,6 +742,7 @@ Success response: `200 OK`
       "chunk_count": 3,
       "parser_version": "manual-parser-v1",
       "error_message": null,
+      "knowledge_base_uuid": "kb-uuid",
       "created_at": "2026-07-17T14:20:00",
       "updated_at": "2026-07-17T14:20:00",
       "processed_at": "2026-07-17T14:20:00",
@@ -762,16 +766,16 @@ Success response: `200 OK`
 }
 ```
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist, is deleted, or belongs to another user.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`：文档不存在、已删除或属于其他用户。
 
 ### GET `/api/v1/knowledge/documents/{document_uuid}/status`
 
-Returns a lightweight processing status for an owned document. Does not include chunk details or full document metadata.
+返回拥有文档的轻量级处理状态，不包含分块详情或完整文档元数据。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -790,18 +794,18 @@ Success response: `200 OK`
 }
 ```
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`: document does not exist, is deleted, or belongs to another user.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`：文档不存在、已删除或属于其他用户。
 
-## Health
+## 健康检查
 
 ### GET `/api/v1/health`
 
-Returns API and dependency status.
+返回 API 和依赖服务的状态。
 
-Example response:
+示例响应：
 
 ```json
 {
@@ -823,20 +827,25 @@ Example response:
 }
 ```
 
-## Admin
+## 管理
 
-All admin endpoints require `Authorization: Bearer <admin_token>` where the authenticated user must have `role: "admin"`. Non-admin users receive `403 PERMISSION_DENIED`.
+所有管理端点都需要 `Authorization: Bearer <admin_token>`，认证用户必须具备 `role: "admin"`。非管理员用户将收到 `403 PERMISSION_DENIED`。
 
 ### GET `/api/v1/admin/sessions`
 
-Lists all non-deleted sessions with owner information, ordered by latest activity.
+列出所有未删除的会话及所有者信息，按最新活动排序。
 
-Optional query:
+可选查询参数：
 
-- `offset`: integer >= 0; defaults to 0.
-- `limit`: integer 1-100; defaults to 20.
+- `offset`：大于等于 0 的整数；默认值为 0。
+- `limit`：1-100 的整数；默认值为 20。
+- `q`：可选搜索关键词，匹配会话标题或所有者名称（最大 100 个字符）。
+- `status`：按会话状态筛选（`active`、`closed` 或 `archived`）。
+- `min_rating`：按最低平均反馈评分筛选（1-5）。
+- `sort`：排序字段（`last_message_at`、`created_at`、`message_count` 或 `average_rating`）；默认为 `last_message_at`。
+- `order`：排序方向（`asc` 或 `desc`）；默认为 `desc`。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -851,6 +860,10 @@ Success response: `200 OK`
         "channel": "web",
         "status": "active",
         "message_count": 2,
+        "feedback_count": 1,
+        "average_rating": 4.0,
+        "helpful_count": 1,
+        "not_helpful_count": 0,
         "owner": {
           "uuid": "user-uuid",
           "email": "customer@example.com",
@@ -869,16 +882,16 @@ Success response: `200 OK`
 }
 ```
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `403 PERMISSION_DENIED`: user does not have administrator role.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `403 PERMISSION_DENIED`：用户不具有管理员角色。
 
 ### GET `/api/v1/admin/sessions/{session_uuid}`
 
-Returns session detail with all messages for admin audit.
+返回会话详情及所有消息，用于管理员审计。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -927,17 +940,17 @@ Success response: `200 OK`
 }
 ```
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `403 PERMISSION_DENIED`: user does not have administrator role.
-- `404 SESSION_NOT_FOUND`: session does not exist or is deleted.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `403 PERMISSION_DENIED`：用户不具有管理员角色。
+- `404 SESSION_NOT_FOUND`：会话不存在或已删除。
 
 ### GET `/api/v1/admin/feedback/stats`
 
-Returns aggregate feedback statistics across all users.
+返回所有用户的反馈汇总统计。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -965,21 +978,21 @@ Success response: `200 OK`
 }
 ```
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `403 PERMISSION_DENIED`: user does not have administrator role.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `403 PERMISSION_DENIED`：用户不具有管理员角色。
 
 ### GET `/api/v1/admin/usage`
 
-Returns aggregate daily usage metrics across all users.
+返回所有用户的每日用量汇总指标。
 
-Optional query:
+可选查询参数：
 
-- `from_date`: ISO date filter (inclusive); defaults to all dates.
-- `to_date`: ISO date filter (inclusive); defaults to all dates.
+- `from_date`：ISO 日期筛选（含）；默认为所有日期。
+- `to_date`：ISO 日期筛选（含）；默认为所有日期。
 
-Success response: `200 OK`
+成功响应：`200 OK`
 
 ```json
 {
@@ -1002,11 +1015,184 @@ Success response: `200 OK`
 }
 ```
 
-Errors:
+错误：
 
-- `401 AUTHENTICATION_REQUIRED`: missing or invalid bearer token.
-- `403 PERMISSION_DENIED`: user does not have administrator role.
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `403 PERMISSION_DENIED`：用户不具有管理员角色。
 
-## Planned API Groups
+## 知识库管理
 
-- Knowledge: document reindexing and batch operations.
+所有知识库端点都需要 `Authorization: Bearer <access_token>`。知识库始终限定为认证用户所有。仅当知识库不是默认知识库时才允许删除。
+
+### POST `/api/v1/knowledge-bases`
+
+创建新的知识库并分配专用的 Chroma 集合。
+
+请求：
+
+```json
+{
+  "name": "产品文档库",
+  "description": "存放产品相关文档"
+}
+```
+
+成功响应：`201 Created`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Knowledge base created.",
+  "data": {
+    "knowledge_base": {
+      "uuid": "kb-uuid",
+      "name": "产品文档库",
+      "description": "存放产品相关文档",
+      "collection_name": "kb_1_abc123def456",
+      "document_count": 0,
+      "created_at": "2026-07-17T15:00:00",
+      "updated_at": "2026-07-17T15:00:00"
+    }
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+### GET `/api/v1/knowledge-bases`
+
+按创建时间列出当前用户拥有的知识库。
+
+可选查询参数：
+
+- `offset`：大于等于 0 的整数；默认值为 0。
+- `limit`：1-100 的整数；默认值为 20。
+
+成功响应：`200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Knowledge bases retrieved.",
+  "data": {
+    "knowledge_bases": [
+      {
+        "uuid": "kb-uuid",
+        "name": "默认知识库",
+        "description": "系统自动创建的默认知识库。",
+        "collection_name": "default",
+        "document_count": 3,
+        "created_at": "2026-07-17T14:00:00",
+        "updated_at": "2026-07-17T14:30:00"
+      }
+    ],
+    "total": 1,
+    "limit": 20,
+    "offset": 0
+  },
+  "trace_id": "request-trace-id"
+}
+```
+
+### GET `/api/v1/knowledge-bases/{kb_uuid}`
+
+获取当前用户拥有的单个知识库。
+
+错误：
+
+- `401 AUTHENTICATION_REQUIRED`：缺少或无效的 Bearer Token。
+- `404 KNOWLEDGE_BASE_NOT_FOUND`：未找到或属于其他用户。
+
+### PUT `/api/v1/knowledge-bases/{kb_uuid}`
+
+更新知识库的名称或描述。
+
+请求：
+
+```json
+{
+  "name": "新名称",
+  "description": "新描述"
+}
+```
+
+### DELETE `/api/v1/knowledge-bases/{kb_uuid}`
+
+软删除知识库。默认知识库不可删除。
+
+错误：
+
+- `400 KNOWLEDGE_BASE_DEFAULT_FORBIDDEN`：不能删除默认知识库。
+- `404 KNOWLEDGE_BASE_NOT_FOUND`：未找到或属于其他用户。
+
+### POST `/api/v1/knowledge-bases/repair-counts`
+
+修复当前用户所有知识库的文档计数。返回更新后的列表。
+
+## 会话（扩展）
+
+### PUT `/api/v1/sessions/{session_uuid}`
+
+更新拥有的对话会话的标题。
+
+请求：
+
+```json
+{
+  "title": "Updated title",
+  "channel": "web"
+}
+```
+
+### POST `/api/v1/sessions/{session_uuid}/archive`
+
+软删除（归档）拥有的对话会话。
+
+成功响应：`200 OK`
+
+## 管理（扩展）
+
+### GET `/api/v1/admin/sessions/export`
+
+将所有会话记录导出为 CSV 文件，使用 UTF-8 BOM 编码以兼容 Excel。
+
+响应：`200 OK`，附带 `Content-Type: text/csv` 和 `Content-Disposition: attachment`。
+
+CSV 列：会话UUID, 会话标题, 用户名称, 用户邮箱, 会话状态, 消息角色, 消息内容, 模型名称, Prompt Tokens, Completion Tokens, 反馈评分, 反馈分类, 反馈评价, 消息时间, 会话创建时间.
+
+### GET `/api/v1/admin/usage/daily`
+
+按日期分组返回用量数据，用于图表渲染。
+
+可选查询参数：
+
+- `from_date`：ISO 日期筛选（含）；默认为所有日期。
+- `to_date`：ISO 日期筛选（含）；默认为所有日期。
+
+成功响应：`200 OK`
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "Daily usage breakdown retrieved.",
+  "data": {
+    "daily": [
+      {
+        "usage_date": "2026-07-17",
+        "message_count": 45,
+        "assistant_message_count": 22,
+        "upload_count": 2,
+        "retrieval_count": 20,
+        "prompt_tokens": 60000,
+        "completion_tokens": 12000,
+        "embedding_tokens": 3000,
+        "llm_request_count": 22,
+        "llm_error_count": 1
+      }
+    ]
+  },
+  "trace_id": "request-trace-id"
+}
+```
